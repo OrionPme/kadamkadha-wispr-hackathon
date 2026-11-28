@@ -1,0 +1,319 @@
+{
+  "version": "2026.1",
+  "locale": "ml-IN",
+  "intents": {
+    "kadam_given": {
+      "dativeSuffixes": ["-inu", "-ukku", "-nu", "-kku", "inu", "ukku", "nu", "kku", "ന്", "ക്ക്", "ിന്", "ുക്ക്"],
+      "phrases": [
+        "baki und",
+        "baki ezhuthu",
+        "baakki und",
+        "baakki ezhuthu",
+        "on credit",
+        "pattupusthakam",
+        "kadam ezhuthu",
+        "kadam koduthu",
+        "ബാക്കി ഉണ്ട്",
+        "ബാക്കി എഴുതു",
+        "പറ്റുപുസ്തകം",
+        "കടം എഴുതു",
+        "കടം കൊടുത്തു"
+      ],
+      "verbs": [
+        "kadam",
+        "ezhuthu",
+        "ezhuthi",
+        "koduthu",
+        "pattu",
+        "കടം",
+        "എഴുതു",
+        "എഴുതി",
+        "കൊടുത്തു",
+        "പറ്റ്"
+      ]
+    },
+    "payment_received": {
+      "ablativeSuffixes": ["-il ninnu", "il ninnu", "yil ninnu", "-ൽ നിന്ന്", "ൽ നിന്ന്", "യിൽ നിന്ന്"],
+      "phrases": [
+        "baki thannu",
+        "baakki thannu",
+        "kadam theerthu",
+        "clear aakki",
+        "clear akki",
+        "gpay cheythu",
+        "gpay thannu",
+        "upi ittu",
+        "upi cheythu",
+        "cash thannu",
+        "paisa thannu",
+        "ബാക്കി തന്നു",
+        "കടം തീർത്തു",
+        "ക്ലിയർ ആക്കി",
+        "ജിപേ ചെയ്തു",
+        "യുപിഐ ഇട്ടു",
+        "ക്യാഷ് തന്നു"
+      ],
+      "verbs": [
+        "thannu",
+        "adachu",
+        "kitti",
+        "theerthu",
+        "തന്നു",
+        "അടച്ചു",
+        "കിട്ടി",
+        "തീർത്തു"
+      ]
+    },
+    "change_returned": {
+      "phrases": [
+        "baki koduthu",
+        "baakki koduthu",
+        "chillar koduthu",
+        "chillara koduthu",
+        "change koduthu",
+        "ബാക്കി കൊടുത്തു",
+        "ചില്ലറ കൊടുത്തു",
+        "ചേഞ്ച് കൊടുത്തു"
+      ]
+    },
+    "stock_out": {
+      "phrases": [
+        "stock theernnu",
+        "saadhanam kazhinju",
+        "sadhanam kazhinju",
+        "stock illa",
+        "theernnu poyi",
+        "സ്റ്റോക്ക് തീർന്നു",
+        "സാധനം കഴിഞ്ഞു",
+        "സ്റ്റോക്ക് ഇല്ല"
+      ],
+      "tokens": ["illa", "theernnu", "kazhinju", "ഇല്ല", "തീർന്നു", "കഴിഞ്ഞു"]
+    }
+  },
+  "paymentModes": {
+    "UPI": ["gpay", "google pay", "upi", "phonepe", "paytm", "scanner", "qr", "ജിപേ", "യുപിഐ"],
+    "CASH": ["cash", "rooka", "paisa", "note", "ക്യാഷ്", "രൂപ", "നോട്ട്"]
+  },
+  "pronouns": [
+    "avan",
+    "avanu",
+    "aval",
+    "avalkku",
+    "pulli",
+    "pullikku",
+    "pullikaran",
+    "pullikaranu",
+    "chetta",
+    "chettan",
+    "chettanu",
+    "chechi",
+    "chechikku",
+    "ikka",
+    "ikkakku",
+    "machan",
+    "machanu",
+    "aalu",
+    "aalukku",
+    "അവൻ",
+    "അവന്",
+    "അവൾ",
+    "അവൾക്ക്",
+    "പുള്ളി",
+    "പുള്ളിക്ക്",
+    "പുള്ളിക്കാരൻ",
+    "ചേട്ടാ",
+    "ചേട്ടന്",
+    "ചേച്ചി",
+    "ചേച്ചിക്ക്",
+    "ഇക്ക",
+    "മച്ചാൻ",
+    "ആള്"
+  ],
+  "selfCorrectionTriggers": [
+    "alla",
+    "maatti",
+    "matti",
+    "soory",
+    "sorry",
+    "athalla",
+    "sherikkum",
+    "അല്ല",
+    "മാറ്റി",
+    "സോറി",
+    "അതല്ല",
+    "ശരിക്കും"
+  ],
+  "splitConnectors": [
+    "-il",
+    "il",
+    "baakki",
+    "baki",
+    "pinne",
+    "athil",
+    "-ൽ",
+    "ൽ",
+    "ബാക്കി",
+    "പിന്നെ",
+    "അതിൽ"
+  ],
+  "numberWords": {
+    "onnu": 1,
+    "oru": 1,
+    "randu": 2,
+    "moonnu": 3,
+    "moonu": 3,
+    "naalu": 4,
+    "nalu": 4,
+    "anchu": 5,
+    "aaru": 6,
+    "ezhu": 7,
+    "ettu": 8,
+    "ombathu": 9,
+    "pathu": 10,
+    "irupathu": 20,
+    "ambathu": 50,
+    "nooru": 100,
+    "ഒന്ന്": 1,
+    "ഒരു": 1,
+    "രണ്ട്": 2,
+    "മൂന്ന്": 3,
+    "നാല്": 4,
+    "അഞ്ച്": 5,
+    "പത്ത്": 10,
+    "നൂറ്": 100
+  },
+  "fractionalQuantities": [
+    { "phrase": "onnara kilo", "qty": 1.5, "unit": "kg" },
+    { "phrase": "randara kilo", "qty": 2.5, "unit": "kg" },
+    { "phrase": "mukkal kilo", "qty": 0.75, "unit": "kg" },
+    { "phrase": "ara kilo", "qty": 0.5, "unit": "kg" },
+    { "phrase": "kaal kilo", "qty": 0.25, "unit": "kg" },
+    { "phrase": "ara liter", "qty": 0.5, "unit": "ltr" },
+    { "phrase": "അര കിലോ", "qty": 0.5, "unit": "kg" },
+    { "phrase": "കാൽ കിലോ", "qty": 0.25, "unit": "kg" },
+    { "phrase": "മുക്കാൽ കിലോ", "qty": 0.75, "unit": "kg" },
+    { "phrase": "ഒന്നര കിലോ", "qty": 1.5, "unit": "kg" }
+  ],
+  "units": {
+    "kg": ["kilo", "kg", "kilogram", "കിലോ"],
+    "gm": ["gram", "gm", "g", "ഗ്രാം"],
+    "ltr": ["liter", "litre", "ltr", "ലിറ്റർ"],
+    "packet": ["packet", "pkt", "pack", "പാക്കറ്റ്"],
+    "bottle": ["kuppi", "bottle", "btl", "കുപ്പി"],
+    "pcs": ["piece", "pcs", "nos", "ennam", "എണ്ണം"]
+  },
+  "items": [
+    {
+      "key": "ari",
+      "nameEn": "Rice (Unpackaged)",
+      "nameMl": "അരി (Ari)",
+      "defaultUnit": "kg",
+      "defaultRate": 48,
+      "aliases": ["ari", "matta ari", "jaya ari", "ponni ari", "rice", "അരി", "മട്ട അരി"]
+    },
+    {
+      "key": "panchasara",
+      "nameEn": "Sugar",
+      "nameMl": "പഞ്ചസാര (Panchasara)",
+      "defaultUnit": "kg",
+      "defaultRate": 44,
+      "aliases": ["panchasara", "panjasara", "sugar", "പഞ്ചസാര"]
+    },
+    {
+      "key": "velichenna",
+      "nameEn": "Coconut Oil",
+      "nameMl": "വെളിച്ചെണ്ണ (Velichenna)",
+      "defaultUnit": "ltr",
+      "defaultRate": 190,
+      "aliases": ["velichenna", "enna", "coconut oil", "kera oil", "വെളിച്ചെണ്ണ", "എണ്ണ"]
+    },
+    {
+      "key": "chaya_podi",
+      "nameEn": "Tea Powder",
+      "nameMl": "ചായപ്പൊടി (Chaya Podi)",
+      "defaultUnit": "packet",
+      "defaultRate": 95,
+      "aliases": ["chaya podi", "chayapodi", "tea powder", "tea", "kaapi podi", "ചായപ്പൊടി", "ചായ പൊടി"]
+    },
+    {
+      "key": "paal",
+      "nameEn": "Fresh Milk",
+      "nameMl": "പാൽ (Paal)",
+      "defaultUnit": "packet",
+      "defaultRate": 28,
+      "aliases": ["paal", "milma paal", "milk", "പാൽ", "മിൽമ പാൽ"]
+    },
+    {
+      "key": "mutta",
+      "nameEn": "Eggs",
+      "nameMl": "മുട്ട (Mutta)",
+      "defaultUnit": "pcs",
+      "defaultRate": 7,
+      "aliases": ["mutta", "kozhi mutta", "egg", "eggs", "മുട്ട"]
+    },
+    {
+      "key": "thairu",
+      "nameEn": "Fresh Curd",
+      "nameMl": "തൈര് (Thairu)",
+      "defaultUnit": "packet",
+      "defaultRate": 32,
+      "aliases": ["thairu", "curd", "തൈര്"]
+    },
+    {
+      "key": "soap",
+      "nameEn": "Bath / Washing Soap",
+      "nameMl": "സോപ്പ് (Soap)",
+      "defaultUnit": "pcs",
+      "defaultRate": 38,
+      "aliases": ["soap", "bath soap", "washing soap", "സോപ്പ്"]
+    },
+    {
+      "key": "toothpaste",
+      "nameEn": "Toothpaste",
+      "nameMl": "ടൂത്ത് പേസ്റ്റ് (Toothpaste)",
+      "defaultUnit": "pcs",
+      "defaultRate": 65,
+      "aliases": ["toothpaste", "paste", "colgate", "ടൂത്ത് പേസ്റ്റ്", "പേസ്റ്റ്"]
+    },
+    {
+      "key": "biscuit",
+      "nameEn": "Packaged Biscuits",
+      "nameMl": "ബിസ്കറ്റ് (Biscuit)",
+      "defaultUnit": "packet",
+      "defaultRate": 20,
+      "aliases": ["biscuit", "biscuits", "bisket", "ബിസ്കറ്റ്"]
+    },
+    {
+      "key": "notebook",
+      "nameEn": "Exercise Notebook",
+      "nameMl": "നോട്ട്ബുക്ക് (Notebook)",
+      "defaultUnit": "pcs",
+      "defaultRate": 45,
+      "aliases": ["notebook", "note book", "exercise book", "നോട്ട്ബുക്ക്"]
+    },
+    {
+      "key": "battery",
+      "nameEn": "AA Alkaline Battery Pack",
+      "nameMl": "ബാറ്ററി (Battery)",
+      "defaultUnit": "packet",
+      "defaultRate": 80,
+      "aliases": ["battery", "torch battery", "cell", "ബാറ്ററി"]
+    },
+    {
+      "key": "cola",
+      "nameEn": "Aerated Drink (Pepsi / Cola)",
+      "nameMl": "പെപ്സി / കോള (Cola)",
+      "defaultUnit": "bottle",
+      "defaultRate": 45,
+      "aliases": ["pepsi", "cola", "coca cola", "soda", "soft drink", "പെപ്സി", "കോള", "സോഡ"]
+    },
+    {
+      "key": "cigarette",
+      "nameEn": "Cigarette Pack",
+      "nameMl": "സിഗരറ്റ് (Cigarette)",
+      "defaultUnit": "packet",
+      "defaultRate": 180,
+      "aliases": ["cigarette", "cigarettes", "cig", "pan masala", "സിഗരറ്റ്"]
+    }
+  ]
+}

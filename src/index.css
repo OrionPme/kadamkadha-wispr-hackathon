@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overscroll-behavior-y: none;
+    font-family: 'Inter', 'Noto Sans Malayalam', system-ui, -apple-system, sans-serif;
+  }
+}
+
+/* Subtle WhatsApp-inspired counter ledger chat background */
+.kanakku-chat-bg {
+  background-image: radial-gradient(rgba(16, 185, 129, 0.07) 1px, transparent 0);
+  background-size: 20px 20px;
+}
+
+.dark .kanakku-chat-bg {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
+  background-size: 20px 20px;
+}
+
+/* Clean thin scrollbars for mobile/counter view */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}

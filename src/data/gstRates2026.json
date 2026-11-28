@@ -1,0 +1,56 @@
+{
+  "version": "2026-GST-IN",
+  "intrastateSplit": {
+    "cgstShare": 0.5,
+    "sgstShare": 0.5
+  },
+  "compositionFlatRate": 0.01,
+  "smallShopThresholdInr": 4000000,
+  "slabs": {
+    "0": {
+      "rate": 0,
+      "cgst": 0,
+      "sgst": 0,
+      "label": "0% (Nil / Exempt)",
+      "description": "Unpackaged rice (ari), fresh milk (paal), eggs (mutta), curd (thairu), fresh vegetables/fruits, unpackaged pulses, exercise notebooks (HSN 4820)."
+    },
+    "5": {
+      "rate": 5,
+      "cgst": 2.5,
+      "sgst": 2.5,
+      "label": "5% (2.5% CGST + 2.5% SGST)",
+      "description": "Coconut oil / edible oils (velichenna), sugar (panchasara), tea/coffee powder (chaya podi), soap, toothpaste, hair oil, shampoo, packaged biscuits/namkeen, ghee/butter."
+    },
+    "18": {
+      "rate": 18,
+      "cgst": 9,
+      "sgst": 9,
+      "label": "18% (9% CGST + 9% SGST)",
+      "description": "Standard rate for general packaged non-essential goods, electronics/accessories, batteries, hardware/stationery items not in exempt/5% lists."
+    },
+    "40": {
+      "rate": 40,
+      "cgst": 20,
+      "sgst": 20,
+      "label": "40% (20% CGST + 20% SGST)",
+      "description": "Aerated/carbonated soft drinks (cola / soda) and tobacco products (cigarettes / pan masala)."
+    }
+  },
+  "itemMappings": {
+    "ari": { "slab": 0, "hsn": "1006", "category": "Unpackaged Rice" },
+    "paal": { "slab": 0, "hsn": "0401", "category": "Fresh Milk" },
+    "mutta": { "slab": 0, "hsn": "0407", "category": "Fresh Eggs" },
+    "thairu": { "slab": 0, "hsn": "0403", "category": "Unpackaged Curd" },
+    "notebook": { "slab": 0, "hsn": "4820", "category": "Exercise Notebooks" },
+    "velichenna": { "slab": 5, "hsn": "1513", "category": "Coconut / Edible Oil" },
+    "panchasara": { "slab": 5, "hsn": "1701", "category": "Sugar" },
+    "chaya_podi": { "slab": 5, "hsn": "0902", "category": "Tea / Coffee Powder" },
+    "soap": { "slab": 5, "hsn": "3401", "category": "Toilet / Washing Soap" },
+    "toothpaste": { "slab": 5, "hsn": "3306", "category": "Oral Care / Toothpaste" },
+    "biscuit": { "slab": 5, "hsn": "1905", "category": "Packaged Biscuits / Namkeen" },
+    "battery": { "slab": 18, "hsn": "8506", "category": "Dry Cell Batteries" },
+    "general_18": { "slab": 18, "hsn": "9999", "category": "General Packaged Goods" },
+    "cola": { "slab": 40, "hsn": "2202", "category": "Aerated / Carbonated Soft Drinks" },
+    "cigarette": { "slab": 40, "hsn": "2402", "category": "Tobacco Products" }
+  }
+}

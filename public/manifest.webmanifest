@@ -1,0 +1,19 @@
+{
+  "name": "Kadamkadha (കടംകഥ) — Voice Kirana Ledger",
+  "short_name": "Kadamkadha",
+  "description": "Offline-first Malayalam & Manglish voice ledger with AES-GCM encryption and 3-mode Indian GST compliance.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B141A",
+  "theme_color": "#075E54",
+  "orientation": "portrait-primary",
+  "lang": "ml-IN",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

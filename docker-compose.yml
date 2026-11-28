@@ -1,0 +1,16 @@
+services:
+  kadamkadha:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kadamkadha-pwa
+    ports:
+      - "3000:80"
+    env_file:
+      - .env.example
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
