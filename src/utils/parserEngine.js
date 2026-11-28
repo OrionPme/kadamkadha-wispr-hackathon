@@ -1,29 +1,32 @@
 import lexicon from '../data/malayalamLexicon.json' with { type: 'json' };
 import gstRates from '../data/gstRates2026.json' with { type: 'json' };
+import defaultPriceList from '../data/defaultPriceList.json' with { type: 'json' };
 
 /**
  * Deterministic Kerala Kirana Voice & Text Parser (Zero LLM Math Hallucinations)
- * Works seamlessly with Wispr Flow dictation in the bottom voice bar & Web Speech API (ml-IN / en-IN).
+ * Works seamlessly with Wispr Flow dictation & Web Speech API (ml-IN / en-IN).
  *
- * Handles:
- * 1. Self-correction stripping (`alla`, `maatti`, `sorry`, `athalla`, `sherikkum`)
- * 2. Compound UPI + Kadam split clauses (`500-il 200 GPay thannu, baki kadam`)
- * 3. Pronoun coreference (`avan`, `aval`, `pulli`, `chetta`, `chechi`, `ikka`, `machan`, `aalu`)
- * 4. Malayalam case-suffix cash direction (`-nu`/`-kku` + `koduthu` vs `-il ninnu` / `thannu` / `adachu`)
- * 5. Polysemy disambiguation (`baki und` vs `baki thannu` vs `baki koduthu`; `kadam theerthu` vs `stock theernnu`)
- * 6. Duplicate neighborhood name detection (`Ramesh Master` vs `Ramesh Auto`)
- * 7. Kirana item rate memory & concise spoken readback (`window.speechSynthesis`)
+ * Implements Three-Tier Price Resolution:
+ * - Priority 1: Spoken price in the transaction ("2 kilo ari 56 vecham" or "ari 112 roopa") overrides saved rate
+ *               and emits non-blocking `rateChangeSuggestions` ("Save ₹56/kg as new default?").
+ * - Priority 2: If no price is spoken, auto-calculates `quantity × savedRate` from `itemPrices`.
+ * - Priority 3: If the item is new/unknown and no rate is spoken, logs immediately with `ratePending: true`
+ *               so it appears in Quiet-Hour Review without blocking the counter.
  */
 
 const STOP_WORDS = new Set([
-  'rupees', 'rupee', 'rs', 'inr', 'roopa', 'rooka', 'paisa',
+  'rupees', 'rupee', 'rs', 'inr', 'roopa', 'rooka', 'paisa', 'vecham', 'vechu', 'rate', 'nerakkil',
   'kadam', 'ezhuthu', 'ezhuthi', 'koduthu', 'thannu', 'adachu', 'kitti', 'theerthu',
   'baki', 'baakki', 'und', 'illa', 'stock', 'theernnu', 'saadhanam', 'sadhanam', 'kazhinju',
   'gpay', 'upi', 'cash', 'cheythu', 'ittu', 'clear', 'aakki', 'akki', 'on', 'credit',
   'pattupusthakam', 'pattu', 'chillar', 'chillara', 'change', 'pinne', 'athil', 'il', 'ninnu',
-  'kilo', 'kg', 'ara', 'kaal', 'mukkal', 'onnara', 'randara', 'packet', 'pkt', 'kuppi', 'bottle',
-  'liter', 'ltr', 'piece', 'pcs', 'nos', 'for', 'from', 'to', 'and', 'paid', 'gave'
+  'kilo', 'kg', 'gram', 'gm', 'ara', 'kaal', 'mukkal', 'onnara', 'randara', 'packet', 'pkt', 'pack',
+  'kuppi', 'bottle', 'liter', 'litre', 'ltr', 'piece', 'pcs', 'nos', 'for', 'from', 'to', 'and', 'paid', 'gave',
+  'വെച്ചം', 'വെച്ച്', 'നിരക്കിൽ', 'രൂപ', 'കടം', 'എഴുതു', 'ബാക്കി'
 ]);
+
+const EXPLICIT_UNIT_PATTERN =
+  'kilo|kg|gram|gm|g|liter|litre|ltr|packet|pkt|pack|kuppi|bottle|piece|pcs|nos|കിലോ|പാക്കറ്റ്|കുപ്പി|ഗ്രാം|ലിറ്റർ|എണ്ണം';
 
 function normalizeInput(raw) {
   return String(raw || '')
@@ -32,11 +35,20 @@ function normalizeInput(raw) {
     .trim();
 }
 
+function normalizeUnitToken(rawUnit, fallbackUnit = 'pcs') {
+  const u = String(rawUnit || '').toLowerCase();
+  if (['gram', 'gm', 'g', 'ഗ്രാം'].includes(u)) return 'gm';
+  if (['kilo', 'kg', 'കിലോ'].includes(u)) return 'kg';
+  if (['liter', 'litre', 'ltr', 'ലിറ്റർ'].includes(u)) return 'ltr';
+  if (['packet', 'pkt', 'pack', 'പാക്കറ്റ്'].includes(u)) return 'packet';
+  if (['kuppi', 'bottle', 'കുപ്പി'].includes(u)) return 'bottle';
+  if (['piece', 'pcs', 'nos', 'എണ്ണം'].includes(u)) return 'pcs';
+  return fallbackUnit;
+}
+
 /**
  * Step 1: Self-Correction Handler
- * Discards the immediately preceding amount/quantity/item phrase before `alla`, `maatti`, `sorry`, `athalla`, `sherikkum`.
- * Example: "Rameshinu 500 alla 350 kadam" -> "Rameshinu 350 kadam"
- * Example: "Rameshinu 2 kilo ari alla 3 kilo ari" -> "Rameshinu 3 kilo ari"
+ * Discards immediately preceding phrase before `alla`, `maatti`, `sorry`, `athalla`, `sherikkum`.
  */
 export function applySelfCorrection(rawText) {
   let working = normalizeInput(rawText);
@@ -44,7 +56,6 @@ export function applySelfCorrection(rawText) {
   let selfCorrectionApplied = false;
   const discardedFragments = [];
 
-  // Pattern A: "<qty> <unit> <item> <trigger> <qty> <unit> <item>"
   const itemCorrectionRegex = new RegExp(
     `(\\b\\d+(?:\\.\\d+)?\\s*(?:kilo|kg|packet|pkt|kuppi|bottle|liter|ltr)?\\s*[a-zA-Z\\u0D00-\\u0D7F]+)\\s+(?:${triggers.join('|')})\\b`,
     'giu'
@@ -55,7 +66,6 @@ export function applySelfCorrection(rawText) {
     return ' ';
   });
 
-  // Pattern B: "<number> <trigger> <number>" or "<token> <trigger>"
   const tokens = working.split(/\s+/).filter(Boolean);
   const triggerSet = new Set(triggers.map((t) => t.toLowerCase()));
   const cleanedTokens = [];
@@ -64,11 +74,9 @@ export function applySelfCorrection(rawText) {
     const cleanTok = tokens[i].toLowerCase().replace(/[.,!?]/g, '');
     if (triggerSet.has(cleanTok)) {
       selfCorrectionApplied = true;
-      // Discard preceding numeric/unit/item tokens belonging to the corrected phrase (without eating customer name at index 0)
       if (cleanedTokens.length > 0) {
         const prev = cleanedTokens[cleanedTokens.length - 1];
         const prevLower = prev.toLowerCase();
-        // If previous token is a unit or item preceded by a number, pop both
         if (
           cleanedTokens.length >= 2 &&
           !/^\d+(\.\d+)?$/.test(prevLower) &&
@@ -106,9 +114,6 @@ function replaceMalayalamNumberWords(text) {
   return out;
 }
 
-/**
- * Step 3: Detect Payment Channel (UPI vs CASH)
- */
 function detectPaymentChannel(lowerText) {
   for (const kw of lexicon.paymentModes.UPI) {
     if (lowerText.includes(kw)) return 'UPI';
@@ -116,15 +121,9 @@ function detectPaymentChannel(lowerText) {
   return 'CASH';
 }
 
-/**
- * Step 4: Detect Compound Split Payment Clause
- * e.g. "Rameshinu 500-il 200 GPay thannu, baki kadam" -> total: 500, paid: 200 (UPI), kadam: 300
- * e.g. "200 GPay pinne 300 kadam" -> total: 500, paid: 200 (UPI), kadam: 300
- */
 function detectSplitClause(text) {
   const lower = text.toLowerCase();
 
-  // Form 1: "<Total>-il <Paid> ... baki/baakki/pinne kadam/ezhuthu"
   const ilMatch = lower.match(
     /(\d+(?:\.\d+)?)\s*(?:-il|il|-ൽ|ൽ|athil|അതിൽ)\s*(\d+(?:\.\d+)?)/u
   );
@@ -146,7 +145,6 @@ function detectSplitClause(text) {
     }
   }
 
-  // Form 2: "<Paid> GPay/UPI/cash ... pinne/baki <Kadam> kadam/ezhuthu"
   const twoNumSplit = lower.match(
     /(\d+(?:\.\d+)?)\s*(?:gpay|upi|cash|thannu|cheythu|ittu)[^0-9]+(?:pinne|baki|baakki|പിന്നെ|ബാക്കി)\s*(\d+(?:\.\d+)?)\s*(?:kadam|ezhuthu|pattu|കടം|എഴുതു)/iu
   );
@@ -166,113 +164,240 @@ function detectSplitClause(text) {
 }
 
 /**
- * Step 5: Extract Kirana Items, Quantities, Rates & 2026 GST Slabs
+ * Builds unified known-item catalog merging owner's `itemPrices`, `itemRateMemory`, and `lexicon.items`.
  */
-function extractItemsAndRates(text, itemRateMemory = {}) {
-  let working = text.toLowerCase();
-  const matchedItems = [];
-  let rateMemoryCandidate = null;
+function buildUnifiedCatalog(itemPrices = [], itemRateMemory = {}) {
+  const catalogMap = new Map();
+  const basePriceList = Array.isArray(itemPrices) && itemPrices.length > 0 ? itemPrices : defaultPriceList;
 
-  // Sort items by longest alias first so "matta ari" matches before "ari", "chaya podi" before "tea"
+  // 1. Seed from lexicon items first (for extended items like battery, cola, toothpaste, etc.)
+  for (const lex of lexicon.items) {
+    const gstMeta = gstRates.itemMappings[lex.key] || gstRates.itemMappings.general_18;
+    const mem = itemRateMemory[lex.key];
+    catalogMap.set(lex.key, {
+      id: lex.key,
+      key: lex.key,
+      nameEn: lex.nameEn,
+      nameMl: lex.nameMl,
+      displayName: lex.nameEn,
+      aliases: [...lex.aliases],
+      unit: mem?.unit || lex.defaultUnit,
+      savedRate: mem?.rate !== undefined ? Number(mem.rate) : Number(lex.defaultRate),
+      gstSlab: gstMeta.slab,
+      hsn: gstMeta.hsn,
+      inPriceList: false
+    });
+  }
+
+  // 2. Overlay owner's weekly `itemPrices` (takes precedence!)
+  for (const p of basePriceList) {
+    if (!p || !p.id) continue;
+    const existing = catalogMap.get(p.id);
+    const gstMeta = gstRates.itemMappings[p.id] || { slab: p.gstSlab ?? 5, hsn: p.hsn || '9999' };
+    catalogMap.set(p.id, {
+      id: p.id,
+      key: p.id,
+      nameEn: existing?.nameEn || p.name,
+      nameMl: existing?.nameMl || p.name,
+      displayName: p.name || existing?.nameEn || p.id,
+      aliases: Array.from(
+        new Set([...(existing?.aliases || []), ...(p.aliases || []), p.id, p.name || ''].filter(Boolean))
+      ),
+      unit: p.unit || existing?.unit || 'pcs',
+      savedRate: Number(p.rate ?? 0),
+      gstSlab: Number(p.gstSlab ?? gstMeta.slab ?? 5),
+      hsn: p.hsn || gstMeta.hsn || '9999',
+      inPriceList: true
+    });
+  }
+
+  return Array.from(catalogMap.values());
+}
+
+/**
+ * Step 5: Extract Known & Unknown Kirana Items + Three-Tier Price Resolution
+ */
+function extractItemsAndThreeTierRates(text, { itemPrices = [], itemRateMemory = {}, customerTokens = new Set() } = {}) {
+  let working = text;
+  const matchedItems = [];
+  const catalog = buildUnifiedCatalog(itemPrices, itemRateMemory);
+
   const allAliases = [];
-  for (const item of lexicon.items) {
+  for (const item of catalog) {
     for (const alias of item.aliases) {
-      allAliases.push({ alias: alias.toLowerCase(), item });
+      allAliases.push({ alias: alias.toLowerCase().trim(), item });
     }
   }
   allAliases.sort((a, b) => b.alias.length - a.alias.length);
 
+  // Pass 1: Match known items in catalog
   for (const { alias, item } of allAliases) {
+    if (!alias) continue;
     const escapedAlias = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const aliasRegex = new RegExp(`(^|\\s|,)${escapedAlias}(?=\\s|,|$)`, 'iu');
     if (!aliasRegex.test(working)) continue;
-
-    // Avoid matching the same canonical item twice in one utterance
     if (matchedItems.some((m) => m.key === item.key)) continue;
 
     let qty = 1;
-    let unit = item.defaultUnit;
+    let unit = item.unit;
+    let spokenUnitRate = null;
 
-    // Check fractional quantities right before the alias ("ara kilo ari", "kaal kilo chaya podi")
-    let foundFractional = false;
-    for (const frac of lexicon.fractionalQuantities) {
-      const fracPattern = new RegExp(
-        `${frac.phrase.replace(/\s+/g, '\\s+')}\\s+${escapedAlias}`,
-        'iu'
-      );
-      if (fracPattern.test(working)) {
-        qty = frac.qty;
-        unit = frac.unit;
-        foundFractional = true;
-        working = working.replace(fracPattern, ' ');
-        break;
+    // Detect explicit unit price attached to this item: e.g. "2 kilo ari 56 vecham" or "ari @ 56"
+    const vechamRegex = new RegExp(
+      `(?:(\\d+(?:\\.\\d+)?)\\s*(${EXPLICIT_UNIT_PATTERN})?\\s*)?${escapedAlias}\\s*(?:@\\s*(\\d+(?:\\.\\d+)?)|(\\d+(?:\\.\\d+)?)\\s*(?:roopa\\s*|rs\\s*)?(?:vecham|vechu|rate|nerakkil|വെച്ചം|വെച്ച്|നിരക്കിൽ))`,
+      'iu'
+    );
+    const vechamMatch = working.match(vechamRegex);
+
+    if (vechamMatch) {
+      if (vechamMatch[1]) {
+        qty = Number(vechamMatch[1]);
       }
-    }
-
-    if (!foundFractional) {
-      // Check "<number> <unit?> <alias>" or "<alias> <number> <unit?>"
-      const beforeMatch = working.match(
-        new RegExp(
-          `(\\d+(?:\\.\\d+)?)\\s*(kilo|kg|gram|gm|g|liter|litre|ltr|packet|pkt|pack|kuppi|bottle|piece|pcs|nos|കിലോ|പാക്കറ്റ്|കുപ്പി)?\\s*${escapedAlias}`,
-          'iu'
-        )
-      );
-      const afterMatch = !beforeMatch
-        ? working.match(
-            new RegExp(
-              `${escapedAlias}\\s*(\\d+(?:\\.\\d+)?)\\s*(kilo|kg|gram|gm|g|liter|litre|ltr|packet|pkt|pack|kuppi|bottle|piece|pcs|nos|കിലോ|പാക്കറ്റ്|കുപ്പി)?`,
-              'iu'
-            )
-          )
-        : null;
-
-      const qtyMatch = beforeMatch || afterMatch;
-      if (qtyMatch) {
-        qty = Number(qtyMatch[1]);
-        const rawUnit = (qtyMatch[2] || '').toLowerCase();
-        if (['gram', 'gm', 'g', 'ഗ്രാം'].includes(rawUnit)) {
-          if (item.defaultUnit === 'kg') {
-            qty = Number((qty / 1000).toFixed(3));
-            unit = 'kg';
-          } else {
-            unit = 'gm';
-          }
-        } else if (['kilo', 'kg', 'കിലോ'].includes(rawUnit)) {
+      if (vechamMatch[2]) {
+        const normU = normalizeUnitToken(vechamMatch[2], item.unit);
+        if (normU === 'gm' && item.unit === 'kg') {
+          qty = Number((qty / 1000).toFixed(3));
           unit = 'kg';
-        } else if (['liter', 'litre', 'ltr'].includes(rawUnit)) {
-          unit = 'ltr';
-        } else if (['packet', 'pkt', 'pack', 'പാക്കറ്റ്'].includes(rawUnit)) {
-          unit = 'packet';
-        } else if (['kuppi', 'bottle', 'കുപ്പി'].includes(rawUnit)) {
-          unit = 'bottle';
-        } else if (['piece', 'pcs', 'nos'].includes(rawUnit)) {
-          unit = 'pcs';
+        } else {
+          unit = normU;
         }
-        working = working.replace(qtyMatch[0], ' ');
-      } else {
-        working = working.replace(aliasRegex, ' ');
+      }
+      spokenUnitRate = Number(vechamMatch[3] || vechamMatch[4]);
+      working = working.replace(vechamMatch[0], ' ');
+    } else {
+      // Check fractional quantities before alias ("ara kilo velichenna")
+      let foundFractional = false;
+      for (const frac of lexicon.fractionalQuantities) {
+        const fracPattern = new RegExp(
+          `${frac.phrase.replace(/\s+/g, '\\s+')}\\s+${escapedAlias}`,
+          'iu'
+        );
+        if (fracPattern.test(working)) {
+          qty = frac.qty;
+          unit = frac.unit;
+          foundFractional = true;
+          working = working.replace(fracPattern, ' ');
+          break;
+        }
+      }
+
+      if (!foundFractional) {
+        // "<qty> <unit?> <alias>" OR "<alias> <qty> <explicit_unit>"
+        // Requiring an explicit unit on `afterMatch` ensures "ari 112 roopa" treats 112 as price, NOT 112 kg!
+        const beforeMatch = working.match(
+          new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${EXPLICIT_UNIT_PATTERN})?\\s*${escapedAlias}`, 'iu')
+        );
+        const afterMatch = !beforeMatch
+          ? working.match(
+              new RegExp(`${escapedAlias}\\s*(\\d+(?:\\.\\d+)?)\\s*(${EXPLICIT_UNIT_PATTERN})\\b`, 'iu')
+            )
+          : null;
+
+        const qtyMatch = beforeMatch || afterMatch;
+        if (qtyMatch) {
+          qty = Number(qtyMatch[1]);
+          if (qtyMatch[2]) {
+            const normU = normalizeUnitToken(qtyMatch[2], item.unit);
+            if (normU === 'gm' && item.unit === 'kg') {
+              qty = Number((qty / 1000).toFixed(3));
+              unit = 'kg';
+            } else {
+              unit = normU;
+            }
+          }
+          working = working.replace(qtyMatch[0], ' ');
+        } else {
+          working = working.replace(aliasRegex, ' ');
+        }
       }
     }
 
-    const remembered = itemRateMemory[item.key];
-    const unitRate = remembered?.rate ?? item.defaultRate;
-    const gstMeta = gstRates.itemMappings[item.key] || gstRates.itemMappings.general_18;
+    const savedRate = Number(item.savedRate || 0);
+    let unitRate = savedRate;
+    let priceTier = 2;
+    let ratePending = false;
+
+    if (spokenUnitRate !== null && spokenUnitRate > 0) {
+      // Priority 1: Spoken unit rate ("56 vecham")
+      unitRate = spokenUnitRate;
+      priceTier = 1;
+    } else if (savedRate > 0) {
+      // Priority 2: Auto-calculate from Item Price List
+      unitRate = savedRate;
+      priceTier = 2;
+    } else {
+      // Priority 3: Saved rate is 0 / unset and no rate spoken
+      unitRate = 0;
+      priceTier = 3;
+      ratePending = true;
+    }
 
     matchedItems.push({
+      id: item.id,
       key: item.key,
+      name: item.displayName,
       nameEn: item.nameEn,
       nameMl: item.nameMl,
       qty,
       unit,
+      savedRate,
       unitRate,
-      rateLocked: Boolean(remembered?.locked),
       lineTotal: Number((qty * unitRate).toFixed(2)),
-      gstSlab: gstMeta.slab,
-      hsn: gstMeta.hsn
+      priceTier,
+      ratePending,
+      isNewItem: false,
+      gstSlab: item.gstSlab,
+      hsn: item.hsn
     });
   }
 
-  return { matchedItems, remainingTextAfterItems: working, rateMemoryCandidate };
+  // Pass 2: Detect NEW / Unknown Kirana Items when accompanied by an explicit unit or fractional quantity
+  // Example: "Fathima Teacher 2 packet maggi kadam" or "3 kilo kadala 90 vecham"
+  const unknownItemRegex = new RegExp(
+    `(\\d+(?:\\.\\d+)?)\\s*(${EXPLICIT_UNIT_PATTERN})\\s+([A-Za-z\\u0D00-\\u0D7F]{3,})(?:\\s+(\\d+(?:\\.\\d+)?)\\s*(?:roopa\\s*|rs\\s*)?(?:vecham|vechu|rate|വെച്ചം))?`,
+    'giu'
+  );
+
+  let unkMatch;
+  while ((unkMatch = unknownItemRegex.exec(working)) !== null) {
+    const rawQty = Number(unkMatch[1]);
+    const rawUnit = normalizeUnitToken(unkMatch[2], 'pcs');
+    const rawWord = unkMatch[3].trim();
+    const rawWordLower = rawWord.toLowerCase();
+    const explicitVechamRate = unkMatch[4] ? Number(unkMatch[4]) : null;
+
+    if (STOP_WORDS.has(rawWordLower) || customerTokens.has(rawWordLower)) {
+      continue;
+    }
+
+    const cleanId = rawWordLower.replace(/[^a-z0-9\u0D00-\u0D7F]+/gu, '_');
+    const displayTitle = rawWord.charAt(0).toUpperCase() + rawWord.slice(1);
+
+    const hasSpokenVecham = explicitVechamRate !== null && explicitVechamRate > 0;
+    const unitRate = hasSpokenVecham ? explicitVechamRate : 0;
+
+    matchedItems.push({
+      id: cleanId,
+      key: cleanId,
+      name: displayTitle,
+      nameEn: displayTitle,
+      nameMl: displayTitle,
+      qty: rawQty,
+      unit: rawUnit,
+      savedRate: 0,
+      unitRate,
+      lineTotal: Number((rawQty * unitRate).toFixed(2)),
+      priceTier: hasSpokenVecham ? 1 : 3,
+      ratePending: !hasSpokenVecham,
+      isNewItem: true,
+      gstSlab: 5,
+      hsn: '9999'
+    });
+
+    working = working.replace(unkMatch[0], ' ');
+  }
+
+  return { matchedItems, remainingTextAfterItems: working };
 }
 
 /**
@@ -282,7 +407,6 @@ function resolveCustomerEntity(cleanedText, customers = [], context = {}) {
   const lower = cleanedText.toLowerCase();
   const tokens = cleanedText.split(/[\s,]+/).filter(Boolean);
 
-  // 1. Check Pronoun Coreference (`avan`, `aval`, `pulli`, `chetta`, etc.)
   for (const tok of tokens) {
     const cleanTok = tok.toLowerCase().replace(/[.,!?]/g, '');
     if (lexicon.pronouns.includes(cleanTok)) {
@@ -308,7 +432,6 @@ function resolveCustomerEntity(cleanedText, customers = [], context = {}) {
     }
   }
 
-  // 2. Check Ablative "-il ninnu" ("Rameshil ninnu", "Ramesh-il ninnu", "Fathimayil ninnu")
   let caseDirectionHint = null;
   let extractedNameCandidate = null;
 
@@ -320,7 +443,6 @@ function resolveCustomerEntity(cleanedText, customers = [], context = {}) {
     caseDirectionHint = 'ablative_in';
   }
 
-  // 3. Check full customer names in directory first (so "Ramesh Master" matches directly if spoken in full)
   const sortedCustomers = [...customers].sort((a, b) => b.name.length - a.name.length);
   for (const cust of sortedCustomers) {
     const custLower = cust.name.toLowerCase();
@@ -341,7 +463,6 @@ function resolveCustomerEntity(cleanedText, customers = [], context = {}) {
     }
   }
 
-  // 4. Strip Dative suffixes (-inu, -ukku, -nu, -kku) from candidate tokens & match against directory first names/aliases
   const candidateRoots = [];
   if (extractedNameCandidate) {
     candidateRoots.push(extractedNameCandidate);
@@ -373,7 +494,6 @@ function resolveCustomerEntity(cleanedText, customers = [], context = {}) {
     const rootLower = root.toLowerCase();
     if (STOP_WORDS.has(rootLower) || rootLower.length < 2) continue;
 
-    // Check against customer names & aliases
     const matches = customers.filter((c) => {
       const parts = c.name.toLowerCase().split(/[\s()]+/).filter(Boolean);
       const aliasList = (c.aliases || []).map((a) => a.toLowerCase());
@@ -407,7 +527,6 @@ function resolveCustomerEntity(cleanedText, customers = [], context = {}) {
     }
   }
 
-  // 5. Fallback to active thread customer if speaking inside an open customer thread
   if (context.activeCustomer) {
     return {
       customer: context.activeCustomer,
@@ -419,7 +538,6 @@ function resolveCustomerEntity(cleanedText, customers = [], context = {}) {
     };
   }
 
-  // 6. Check if first capitalized/dative word looks like a brand-new customer name
   if (candidateRoots.length > 0) {
     const firstRoot = candidateRoots[0];
     const isKnownItemAlias = lexicon.items.some((it) =>
@@ -429,7 +547,7 @@ function resolveCustomerEntity(cleanedText, customers = [], context = {}) {
       const formattedName = firstRoot.charAt(0).toUpperCase() + firstRoot.slice(1);
       return {
         customer: {
-          id: `new_${ formattedName.toLowerCase() }`,
+          id: `new_${formattedName.toLowerCase()}`,
           name: formattedName,
           phone: '',
           isNewCustomer: true,
@@ -454,13 +572,9 @@ function resolveCustomerEntity(cleanedText, customers = [], context = {}) {
   };
 }
 
-/**
- * Step 7: Polysemy & Case-Suffix Intent Disambiguator
- */
 function classifyIntent(cleanedText, caseDirectionHint, splitInfo, matchedItems) {
   const lower = cleanedText.toLowerCase();
 
-  // 1. Stock Out Alert ("velichenna stock theernnu", "paal saadhanam kazhinju", "mutta stock illa")
   if (
     lexicon.intents.stock_out.phrases.some((p) => lower.includes(p)) ||
     (matchedItems.length > 0 &&
@@ -470,18 +584,14 @@ function classifyIntent(cleanedText, caseDirectionHint, splitInfo, matchedItems)
     return 'stock_out';
   }
 
-  // 2. Split Payment Compound Clause ("500-il 200 GPay thannu, baki kadam")
   if (splitInfo?.isSplit) {
     return 'split_payment';
   }
 
-  // 3. Counter Change Returned ("baki koduthu", "chillar koduthu", "change koduthu")
-  // Must check BEFORE generic `koduthu` so `baki koduthu` isn't misread as Kadam Given!
   if (lexicon.intents.change_returned.phrases.some((p) => lower.includes(p))) {
     return 'change_returned';
   }
 
-  // 4. Payment Received ("baki thannu", "kadam theerthu", "-il ninnu", "GPay cheythu", "thannu", "adachu", "kitti")
   if (
     caseDirectionHint === 'ablative_in' ||
     lexicon.intents.payment_received.phrases.some((p) => lower.includes(p)) ||
@@ -492,7 +602,6 @@ function classifyIntent(cleanedText, caseDirectionHint, splitInfo, matchedItems)
     return 'payment_received';
   }
 
-  // 5. Cash Out / Credit Given ("baki und", "baki ezhuthu", "-nu/-kku + koduthu", "kadam", "ezhuthu")
   if (
     caseDirectionHint === 'dative_out' ||
     lexicon.intents.kadam_given.phrases.some((p) => lower.includes(p)) ||
@@ -507,9 +616,6 @@ function classifyIntent(cleanedText, caseDirectionHint, splitInfo, matchedItems)
   return 'kadam_given';
 }
 
-/**
- * Build Spoken Readback Text in Malayalam / Manglish / English
- */
 export function buildSpokenReadback(parsed, localePref = 'Manglish') {
   const custName = parsed.customer?.name || 'Customer';
 
@@ -522,6 +628,17 @@ export function buildSpokenReadback(parsed, localePref = 'Manglish') {
       return `Low stock alert logged for ${itemLabel}.`;
     }
     return `${itemLabel} stock theernnu alert save cheythu.`;
+  }
+
+  if (parsed.ratePending) {
+    const pendingNames = parsed.items
+      .filter((i) => i.ratePending)
+      .map((i) => i.nameEn)
+      .join(', ');
+    if (localePref === 'English') {
+      return `${custName}: Logged ${pendingNames} with rate pending for Quiet-Hour Review.`;
+    }
+    return `${custName}: ${pendingNames} rate pending aayi Quiet Review-il save cheythu.`;
   }
 
   if (parsed.intent === 'split_payment' && parsed.splitDetails) {
@@ -555,14 +672,13 @@ export function buildSpokenReadback(parsed, localePref = 'Manglish') {
     return `${custName}-nu ${parsed.amount} roopa baki chillar koduthu.`;
   }
 
-  // Default: kadam_given
   if (localePref === 'Malayalam') {
-    return `${custName}യ്ക്ക് ${parsed.amount} രൂപ കടം എഴുതി.`;
+    return `${custName}യ്ക്ക് ${parsed.amount} രൂപ രേഖപ്പെടുത്തി.`;
   }
   if (localePref === 'English') {
-    return `Added ${parsed.amount} rupees credit for ${custName}.`;
+    return `Added ${parsed.amount} rupees entry for ${custName}.`;
   }
-  return `${custName}-nu ${parsed.amount} roopa kadam ezhuthi.`;
+  return `${custName}-nu ${parsed.amount} roopa ezhuthi.`;
 }
 
 export function speakReadback(text, enabled = true) {
@@ -584,14 +700,67 @@ export function speakReadback(text, enabled = true) {
     utterance.rate = 1.03;
     window.speechSynthesis.speak(utterance);
   } catch {
-    // Non-blocking if browser audio autoplay policy blocks synthesis
+    // Non-blocking
   }
 }
 
 /**
- * Main Entry Point: Deterministic Parse of Utterance
+ * Parses Weekly Voice Batch Rate Updates in Settings:
+ * e.g. "Velichenna 195, panchasara 48" -> [{ id: 'velichenna', oldRate: 190, newRate: 195, ... }, ...]
  */
-export function parseKiranaUtterance(rawInput, { customers = [], itemRateMemory = {}, context = {}, localePref = 'Manglish' } = {}) {
+export function parseWeeklyPriceUpdateUtterance(rawInput, itemPrices = []) {
+  const { cleanedText } = applySelfCorrection(rawInput);
+  if (!cleanedText) return [];
+
+  const catalog = buildUnifiedCatalog(itemPrices, {});
+  const updates = [];
+
+  // Split by comma, "pinne", "and", or scan item aliases followed by number
+  const allAliases = [];
+  for (const item of catalog) {
+    for (const al of item.aliases) {
+      if (al && al.trim()) {
+        allAliases.push({ alias: al.toLowerCase().trim(), item });
+      }
+    }
+  }
+  allAliases.sort((a, b) => b.alias.length - a.alias.length);
+
+  let working = cleanedText.toLowerCase();
+  for (const { alias, item } of allAliases) {
+    if (updates.some((u) => u.id === item.id)) continue;
+    const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(
+      `(?:^|\\s|,)${escaped}\\s*(?:rate|vecham|@|:|-)?\\s*(\\d+(?:\\.\\d+)?)\\b`,
+      'iu'
+    );
+    const match = working.match(regex);
+    if (match) {
+      const newRate = Number(match[1]);
+      if (newRate > 0) {
+        updates.push({
+          id: item.id,
+          name: item.displayName,
+          unit: item.unit,
+          gstSlab: item.gstSlab,
+          oldRate: item.savedRate,
+          newRate
+        });
+        working = working.replace(match[0], ' ');
+      }
+    }
+  }
+
+  return updates;
+}
+
+/**
+ * Main Entry Point: Deterministic Utterance Parser with Three-Tier Price Resolution
+ */
+export function parseKiranaUtterance(
+  rawInput,
+  { customers = [], itemPrices = [], itemRateMemory = {}, context = {}, localePref = 'Manglish' } = {}
+) {
   const rawTrimmed = normalizeInput(rawInput);
   if (!rawTrimmed) {
     return null;
@@ -606,14 +775,23 @@ export function parseKiranaUtterance(rawInput, { customers = [], itemRateMemory 
   // 3. Split-payment detection ("500-il 200 GPay thannu, baki kadam")
   const splitDetails = detectSplitClause(normalizedNumbersText);
 
-  // 4. Item, fractional unit & GST slab extraction
-  const { matchedItems, remainingTextAfterItems } = extractItemsAndRates(
-    normalizedNumbersText,
-    itemRateMemory
-  );
-
-  // 5. Customer & Pronoun Coreference & Duplicate Neighborhood Name check
+  // 4. Customer resolution first so customer name words are never mistaken for unknown kirana items
   const customerResolution = resolveCustomerEntity(normalizedNumbersText, customers, context);
+  const customerTokens = new Set();
+  if (customerResolution.customer?.name) {
+    for (const part of customerResolution.customer.name.toLowerCase().split(/[\s()]+/)) {
+      if (part) customerTokens.add(part);
+    }
+  }
+  if (customerResolution.spokenRootName) {
+    customerTokens.add(customerResolution.spokenRootName.toLowerCase());
+  }
+
+  // 5. Item extraction & Three-Tier Rate Resolution
+  const { matchedItems, remainingTextAfterItems } = extractItemsAndThreeTierRates(
+    normalizedNumbersText,
+    { itemPrices, itemRateMemory, customerTokens }
+  );
 
   // 6. Intent & Polysemy Classification
   const intent = classifyIntent(
@@ -623,59 +801,79 @@ export function parseKiranaUtterance(rawInput, { customers = [], itemRateMemory 
     matchedItems
   );
 
-  // 7. Deterministic Amount Calculation & Item Rate Memory Check
+  // 7. Three-Tier Final Amount & Rate Change Suggestion Calculation
   let amount = 0;
-  let rateMemoryPrompt = null;
+  let clearedFullBalance = false;
   const lower = normalizedNumbersText.toLowerCase();
 
-  // Extract standalone rupee numbers left after stripping item quantities
-  const leftoverNums = (remainingTextAfterItems.match(/\d+(?:\.\d+)?/g) || []).map(Number);
-  const itemsCalculatedSum = Number(
-    matchedItems.reduce((acc, it) => acc + it.lineTotal, 0).toFixed(2)
-  );
+  // Stripcustomer stand numbers like "(Stand #4)" or split numbers if needed
+  let leftoverWorking = remainingTextAfterItems;
+  if (customerResolution.customer?.name) {
+    const escapedCust = customerResolution.customer.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    leftoverWorking = leftoverWorking.replace(new RegExp(escapedCust, 'giu'), ' ');
+  }
+  const leftoverNums = (leftoverWorking.match(/\d+(?:\.\d+)?/g) || []).map(Number);
 
   if (intent === 'stock_out') {
     amount = 0;
   } else if (intent === 'split_payment' && splitDetails) {
     amount = splitDetails.totalAmount;
   } else if (leftoverNums.length > 0) {
-    // Explicit rupee amount spoken by shopkeeper
+    // Priority 1 (Total Price Spoken): e.g. "ari 112 roopa" or "2 kilo ari 112 roopa"
     amount = leftoverNums[leftoverNums.length - 1];
 
-    // Check Item Rate Memory: if exactly 1 item was spoken AND an explicit total price was given
     if (matchedItems.length === 1 && matchedItems[0].qty > 0) {
       const item = matchedItems[0];
       const impliedUnitRate = Number((amount / item.qty).toFixed(2));
-      const remembered = itemRateMemory[item.key];
-      const isDifferentRate = !remembered?.locked || Math.abs(remembered.rate - impliedUnitRate) >= 0.5;
-
-      if (isDifferentRate && impliedUnitRate > 0) {
-        rateMemoryPrompt = {
-          itemKey: item.key,
-          itemNameEn: item.nameEn,
-          itemNameMl: item.nameMl,
-          unit: item.unit,
-          previousRate: item.unitRate,
-          suggestedUnitRate: impliedUnitRate
-        };
-      }
       matchedItems[0] = {
         ...item,
         unitRate: impliedUnitRate,
-        lineTotal: amount
+        lineTotal: amount,
+        priceTier: 1,
+        ratePending: false
       };
     }
-  } else if (itemsCalculatedSum > 0) {
-    amount = itemsCalculatedSum;
-  } else if (
-    intent === 'payment_received' &&
-    /(kadam theerthu|clear aakki|clear akki|കടം തീർത്തു|ക്ലിയർ ആക്കി)/iu.test(lower) &&
-    customerResolution.customer?.balance > 0
-  ) {
-    // "Ramesh kadam theerthu" clears exact outstanding balance
-    amount = Number(customerResolution.customer.balance);
-    var clearedFullBalance = true;
+  } else {
+    // Sum Priority 1 (`vecham`) + Priority 2 (`quantity × savedRate`) + Priority 3 (`0` with `ratePending: true`)
+    const itemsCalculatedSum = Number(
+      matchedItems.reduce((acc, it) => acc + Number(it.lineTotal || 0), 0).toFixed(2)
+    );
+    if (itemsCalculatedSum > 0) {
+      amount = itemsCalculatedSum;
+    } else if (
+      intent === 'payment_received' &&
+      /(kadam theerthu|clear aakki|clear akki|കടം തീർത്തു|ക്ലിയർ ആക്കി)/iu.test(lower) &&
+      customerResolution.customer?.balance > 0
+    ) {
+      amount = Number(customerResolution.customer.balance);
+      clearedFullBalance = true;
+    }
   }
+
+  // Build non-blocking one-tap rate change pills ("Save ₹56/kg as new default?") for Priority 1 overrides
+  const rateChangeSuggestions = [];
+  for (const it of matchedItems) {
+    if (
+      it.priceTier === 1 &&
+      it.unitRate > 0 &&
+      (it.isNewItem || Math.abs(Number(it.unitRate) - Number(it.savedRate || 0)) >= 0.01)
+    ) {
+      rateChangeSuggestions.push({
+        itemId: it.id || it.key,
+        itemKey: it.key,
+        itemName: it.name || it.nameEn,
+        itemNameEn: it.nameEn,
+        itemNameMl: it.nameMl,
+        unit: it.unit,
+        gstSlab: it.gstSlab,
+        previousRate: Number(it.savedRate || 0),
+        suggestedUnitRate: Number(it.unitRate)
+      });
+    }
+  }
+
+  const rateMemoryPrompt = rateChangeSuggestions[0] || null;
+  const ratePending = matchedItems.some((it) => Boolean(it.ratePending));
 
   const paymentChannel =
     intent === 'payment_received'
@@ -684,7 +882,7 @@ export function parseKiranaUtterance(rawInput, { customers = [], itemRateMemory 
       ? splitDetails.paidChannel
       : 'CREDIT';
 
-  // Determine confidence & Quiet-Hour Review flags
+  // Determine Quiet-Hour Review flags
   const reviewReasons = [];
   if (customerResolution.ambiguousCandidates.length > 1) {
     reviewReasons.push('duplicate_neighborhood_name');
@@ -695,12 +893,14 @@ export function parseKiranaUtterance(rawInput, { customers = [], itemRateMemory 
   if (intent !== 'stock_out' && !customerResolution.customer) {
     reviewReasons.push('missing_customer');
   }
-  if (intent !== 'stock_out' && amount <= 0) {
+  if (ratePending) {
+    reviewReasons.push('rate_pending');
+  } else if (intent !== 'stock_out' && amount <= 0) {
     reviewReasons.push('missing_amount');
   }
 
   const needsQuietReview = reviewReasons.length > 0;
-  const confidence = needsQuietReview ? 0.62 : selfCorrectionApplied ? 0.94 : 0.98;
+  const confidence = needsQuietReview ? 0.65 : selfCorrectionApplied ? 0.94 : 0.98;
 
   const parsedResult = {
     rawInput: rawTrimmed,
@@ -718,7 +918,9 @@ export function parseKiranaUtterance(rawInput, { customers = [], itemRateMemory 
     caseDirectionHint: customerResolution.caseDirectionHint,
     selfCorrectionApplied,
     discardedFragments,
-    clearedFullBalance: Boolean(clearedFullBalance),
+    clearedFullBalance,
+    ratePending,
+    rateChangeSuggestions,
     rateMemoryPrompt,
     needsQuietReview,
     reviewReasons,

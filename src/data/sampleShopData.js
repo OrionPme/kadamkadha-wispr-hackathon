@@ -1,6 +1,11 @@
 import lexicon from './malayalamLexicon.json' with { type: 'json' };
+import defaultPriceList from './defaultPriceList.json' with { type: 'json' };
 
 export const DEMO_DEFAULT_PIN = '1234';
+
+export function buildDefaultItemPrices() {
+  return defaultPriceList.map((item) => ({ ...item, aliases: [...item.aliases] }));
+}
 
 export function buildDefaultItemRateMemory() {
   const memory = {};
@@ -11,6 +16,18 @@ export function buildDefaultItemRateMemory() {
       locked: true
     };
   }
+  for (const item of defaultPriceList) {
+    memory[item.id] = {
+      id: item.id,
+      name: item.name,
+      rate: item.rate,
+      unit: item.unit,
+      gstSlab: item.gstSlab,
+      hsn: item.hsn || '9999',
+      updatedAt: item.updatedAt,
+      locked: true
+    };
+  }
   return memory;
 }
 
@@ -18,6 +35,7 @@ export function createSampleKeralaShopState() {
   const now = Date.now();
   const minAgo = (m) => new Date(now - m * 60 * 1000).toISOString();
 
+  const itemPrices = buildDefaultItemPrices();
   const itemRateMemory = buildDefaultItemRateMemory();
 
   const shopProfile = {
@@ -178,22 +196,6 @@ export function createSampleKeralaShopState() {
         { id: 'cust_ramesh_auto', name: 'Ramesh Auto (Stand #4)', neighborhood: 'Boat Jetty Stand' }
       ],
       createdAt: minAgo(6)
-    },
-    {
-      id: 'qr_202',
-      type: 'rate_memory_confirm',
-      rawTranscript: 'Babu Chettan 1 liter velichenna 198 kadam',
-      customerId: 'cust_babu',
-      customerName: 'Babu Chettan (Chaya Kada)',
-      ratePrompt: {
-        itemKey: 'velichenna',
-        itemNameEn: 'Coconut Oil',
-        itemNameMl: 'വെളിച്ചെണ്ണ (Velichenna)',
-        unit: 'ltr',
-        previousRate: 190,
-        suggestedUnitRate: 198
-      },
-      createdAt: minAgo(4)
     }
   ];
 
@@ -215,6 +217,7 @@ export function createSampleKeralaShopState() {
     entries,
     quietReviewQueue,
     stockAlerts,
+    itemPrices,
     itemRateMemory
   };
 }

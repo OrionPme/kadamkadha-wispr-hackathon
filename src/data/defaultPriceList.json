@@ -1,0 +1,82 @@
+[
+  {
+    "id": "ari",
+    "name": "Rice (Ari / അരി)",
+    "aliases": ["ari", "matta ari", "jaya ari", "ponni ari", "rice", "അരി", "മട്ട അരി"],
+    "unit": "kg",
+    "rate": 48,
+    "gstSlab": 0,
+    "hsn": "1006",
+    "updatedAt": "2026-11-25T08:00:00.000Z"
+  },
+  {
+    "id": "panchasara",
+    "name": "Sugar (Panchasara / പഞ്ചസാര)",
+    "aliases": ["panchasara", "panjasara", "sugar", "പഞ്ചസാര"],
+    "unit": "kg",
+    "rate": 44,
+    "gstSlab": 5,
+    "hsn": "1701",
+    "updatedAt": "2026-11-18T08:00:00.000Z"
+  },
+  {
+    "id": "velichenna",
+    "name": "Coconut Oil (Velichenna / വെളിച്ചെണ്ണ)",
+    "aliases": ["velichenna", "enna", "coconut oil", "kera oil", "വെളിച്ചെണ്ണ", "എണ്ണ"],
+    "unit": "ltr",
+    "rate": 190,
+    "gstSlab": 5,
+    "hsn": "1513",
+    "updatedAt": "2026-11-16T08:00:00.000Z"
+  },
+  {
+    "id": "chaya_podi",
+    "name": "Tea Powder (Chaya Podi / ചായപ്പൊടി)",
+    "aliases": ["chaya podi", "chayapodi", "tea powder", "tea", "kaapi podi", "ചായപ്പൊടി", "ചായ പൊടി"],
+    "unit": "packet",
+    "rate": 95,
+    "gstSlab": 5,
+    "hsn": "0902",
+    "updatedAt": "2026-11-26T08:00:00.000Z"
+  },
+  {
+    "id": "paal",
+    "name": "Fresh Milk (Paal / പാൽ)",
+    "aliases": ["paal", "milma paal", "milk", "പാൽ", "മിൽമ പാൽ"],
+    "unit": "packet",
+    "rate": 28,
+    "gstSlab": 0,
+    "hsn": "0401",
+    "updatedAt": "2026-11-27T08:00:00.000Z"
+  },
+  {
+    "id": "mutta",
+    "name": "Eggs (Mutta / മുട്ട)",
+    "aliases": ["mutta", "kozhi mutta", "egg", "eggs", "മുട്ട"],
+    "unit": "pcs",
+    "rate": 7,
+    "gstSlab": 0,
+    "hsn": "0407",
+    "updatedAt": "2026-11-19T08:00:00.000Z"
+  },
+  {
+    "id": "soap",
+    "name": "Soap (സോപ്പ്)",
+    "aliases": ["soap", "bath soap", "washing soap", "സോപ്പ്"],
+    "unit": "pcs",
+    "rate": 38,
+    "gstSlab": 5,
+    "hsn": "3401",
+    "updatedAt": "2026-11-24T08:00:00.000Z"
+  },
+  {
+    "id": "biscuit",
+    "name": "Biscuit (ബിസ്കറ്റ്)",
+    "aliases": ["biscuit", "biscuits", "bisket", "ബിസ്കറ്റ്"],
+    "unit": "packet",
+    "rate": 20,
+    "gstSlab": 5,
+    "hsn": "1905",
+    "updatedAt": "2026-11-24T08:00:00.000Z"
+  }
+]
