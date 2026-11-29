@@ -1,14 +1,14 @@
 /**
  * Simplified Customer-Facing WhatsApp Estimate Slip Generator
  *
- * Formats all customer WhatsApp slips strictly as a clean ESTIMATE SLIP showing ONLY:
+ * Formats all customer WhatsApp slips strictly as a clean plain-text ESTIMATE SLIP showing ONLY:
  * 1. Shop name & location
  * 2. Slip number & date
  * 3. Customer name
  * 4. Itemized quantities, unit rates, and line amounts
  * 5. A single Total line
  *
- * Intentionally omits all credit/kadam labels, payment-due balances, and legal/tax disclaimers.
+ * Zero literal Markdown `*` asterisks, zero credit/kadam labels, and zero legal/tax disclaimers.
  */
 
 export function buildSlipNumber(entries = [], date = new Date()) {
@@ -24,6 +24,14 @@ function formatAmount(num) {
   return Number.isInteger(val) ? `${val}` : val.toFixed(2);
 }
 
+function cleanSlipLabel(str) {
+  return String(str || '')
+    .replace(/\*/g, '')
+    .replace(/\bkadam\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function generateEstimateSlip({
   customer,
   shopProfile = {},
@@ -32,8 +40,10 @@ export function generateEstimateSlip({
   slipNumber = null
 }) {
   const now = new Date();
-  const shopName = shopProfile?.shopName || 'Kadamkadha Store';
-  const location = shopProfile?.location || 'Kerala';
+  const rawShopName = shopProfile?.shopName || 'Neighborhood Provision Store';
+  const shopName = String(rawShopName).replace(/\*/g, '').trim();
+  const location = cleanSlipLabel(shopProfile?.location || 'Kerala');
+  const customerName = cleanSlipLabel(customer?.name || 'Customer');
   const resolvedSlipNo = slipNumber || buildSlipNumber(entries, now);
   const dateStr = now.toLocaleDateString('en-IN', {
     day: '2-digit',
@@ -58,9 +68,9 @@ export function generateEstimateSlip({
   for (const entry of sourceEntries) {
     if (Array.isArray(entry.items) && entry.items.length > 0) {
       for (const it of entry.items) {
-        const displayName = it.name || it.nameEn || 'Item';
+        const displayName = cleanSlipLabel(it.name || it.nameEn || 'Item') || 'Item';
         const qty = Number(it.qty || 1);
-        const unit = it.unit || 'pcs';
+        const unit = cleanSlipLabel(it.unit || 'pcs') || 'pcs';
         const rate = Number(it.unitRate || 0);
         const lineAmt = Number(
           (it.lineTotal !== undefined ? Number(it.lineTotal) : qty * rate).toFixed(2)
@@ -77,16 +87,18 @@ export function generateEstimateSlip({
           : Number(entry.amount || 0);
       if (entryAmt > 0) {
         grandTotal += entryAmt;
-        itemLines.push(`• Store Provision Items: 1 lot × ₹${formatAmount(entryAmt)} = ₹${formatAmount(entryAmt)}`);
+        itemLines.push(
+          `• Store Provision Items: 1 lot × ₹${formatAmount(entryAmt)} = ₹${formatAmount(entryAmt)}`
+        );
       }
     }
   }
 
   const lines = [
-    `*ESTIMATE SLIP*`,
-    `*${shopName}*, ${location}`,
+    `ESTIMATE SLIP`,
+    `${shopName}, ${location}`,
     `Slip No: ${resolvedSlipNo} | Date: ${dateStr}`,
-    `Customer: *${customer?.name || 'Customer'}*`,
+    `Customer: ${customerName}`,
     `────────────────────`
   ];
 
@@ -97,9 +109,9 @@ export function generateEstimateSlip({
   }
 
   lines.push(`────────────────────`);
-  lines.push(`*Total: ₹${Number(grandTotal).toFixed(2)}*`);
+  lines.push(`Total: ₹${Number(grandTotal).toFixed(2)}`);
 
-  const text = lines.join('\n');
+  const text = lines.join('\n').replace(/\*/g, '');
   const cleanDigits = String(customer?.phone || '').replace(/\D/g, '');
   const waPhone = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
   const waUrl = waPhone

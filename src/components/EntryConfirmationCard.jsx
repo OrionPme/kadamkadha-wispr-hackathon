@@ -203,14 +203,28 @@ export default function EntryConfirmationCard({
     >
       {/* Header Row */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-bold uppercase">
+            {draft?.intent === 'payment_received'
+              ? 'PAYMENT RECEIVED'
+              : draft?.intent === 'split_payment'
+              ? 'SPLIT PAYMENT'
+              : draft?.intent === 'change_returned'
+              ? 'CHANGE RETURNED'
+              : 'CREDIT SALE'}
+          </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold">
             <Sparkles className="w-3 h-3" />
             <span>Confirm Dictated Entry</span>
           </span>
-          <span className="text-[11px] text-slate-400 truncate max-w-xs hidden sm:inline">
-            “{draft?.rawInput}”
-          </span>
+          {changedRateItems.map((c) => (
+            <span
+              key={c.itemId}
+              className="inline-flex items-center px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 text-[11px] font-mono font-semibold"
+            >
+              3-Tier Override: ₹{c.previousRate} → ₹{c.suggestedUnitRate}/{c.unit}
+            </span>
+          ))}
         </div>
 
         <button
@@ -379,7 +393,7 @@ export default function EntryConfirmationCard({
           <span className="text-xs text-emerald-100">
             Save updated unit price to Weekly Item Price List (
             {changedRateItems
-              .map((c) => `${c.itemName}: ₹${c.suggestedUnitRate}/${c.unit}`)
+              .map((c) => `${c.itemName}: ₹${c.previousRate} → ₹${c.suggestedUnitRate}/${c.unit}`)
               .join(', ')}
             )
           </span>

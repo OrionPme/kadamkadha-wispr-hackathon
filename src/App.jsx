@@ -936,7 +936,7 @@ export default function App() {
         >
           <div className="p-3.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
             <div>
-              <div className="text-[11px] text-slate-400">Total Neighborhood Book</div>
+              <div className="text-[11px] text-slate-400">Total Credit Book</div>
               <div className="text-lg font-bold text-emerald-400 font-mono">
                 {formatINR(totalBookReceivable, isMasked)}
               </div>
@@ -1204,11 +1204,11 @@ export default function App() {
                             </button>
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-black/30 text-emerald-200 uppercase font-semibold">
                               {entry.intent === 'kadam_given'
-                                ? 'Sale / Kadam'
+                                ? 'CREDIT SALE'
                                 : entry.intent === 'payment_received'
                                 ? `Paid (${entry.paymentChannel})`
                                 : entry.intent === 'split_payment'
-                                ? `Split (${entry.paymentChannel} + Kadam)`
+                                ? `Split (${entry.paymentChannel} + Credit)`
                                 : 'Change Returned'}
                             </span>
                             {entry.ratePending && (

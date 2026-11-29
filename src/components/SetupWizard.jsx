@@ -20,7 +20,7 @@ const TAX_MODES = [
     id: 'small_shop',
     title: 'Small Kirana (< ₹40L Turnover)',
     badge: 'No GST Required',
-    desc: 'Generates clean Estimate / Kadam Slips with ₹0 tax lines. Ideal for neighborhood micro-stores.',
+    desc: 'Generates clean Estimate Slips with ₹0 tax lines. Ideal for neighborhood micro-stores.',
     accent: 'emerald'
   },
   {
@@ -377,7 +377,7 @@ export default function SetupWizard({ onCompleteSetup, onQuickLoadDemo }) {
                 <div>
                   <h2 className="text-lg font-semibold text-white">Create Your 4-Digit Counter Vault PIN</h2>
                   <p className="text-xs text-slate-400 mt-1">
-                    Derives a 256-bit AES-GCM key via PBKDF2-SHA256 (120,000 iterations). Customer phones, GSTIN, and kadam balances never touch IndexedDB in plaintext.
+                    Derives a 256-bit AES-GCM key via PBKDF2-SHA256 (120,000 iterations). Customer phones, GSTIN, and credit balances never touch IndexedDB in plaintext.
                   </p>
                 </div>
 

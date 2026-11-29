@@ -58,15 +58,16 @@ assert.equal(tier3Pending.items[0].priceTier, 3);
 assert.equal(tier3Pending.items[0].qty, 2);
 assert.equal(tier3Pending.amount, 0);
 
-// 3. Simplified WhatsApp Estimate Slip (no kadam/credit labels, no legal disclaimers, single Total line)
+// 3. Simplified WhatsApp Estimate Slip (zero asterisks, no kadam/credit labels, no legal disclaimers, single Total line)
 const estimate = generateEstimateSlip({
   customer: sample.customers[0],
   shopProfile: sample.shopProfile,
   entries: sample.entries
 });
-assert.ok(estimate.text.includes('*ESTIMATE SLIP*'));
+assert.ok(estimate.text.includes('ESTIMATE SLIP'));
 assert.ok(estimate.text.includes('Slip No: EST-'));
-assert.ok(estimate.text.includes('*Total: ₹491.00*'));
+assert.ok(estimate.text.includes('Total: ₹491.00'));
+assert.ok(!estimate.text.includes('*'));
 assert.ok(!/kadam|credit|gstin|sec 10|composition/i.test(estimate.text));
 
 // 4. Core Malayalam NLP & 2026 GST checks

@@ -25,7 +25,7 @@ const SAMPLE_UTTERANCES = [
     text: 'Babu Chettan 2 packet maggi kadam'
   },
   {
-    label: 'Split UPI + Kadam',
+    label: 'Split UPI + Credit',
     text: 'Fathima Teacher 500-il 200 GPay thannu, baki kadam'
   },
   {
@@ -128,6 +128,15 @@ export default function VoiceDictationBar({
     return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
   };
 
+  const formatIntentLabel = (intent) => {
+    if (intent === 'kadam_given') return 'CREDIT SALE';
+    if (intent === 'payment_received') return 'PAYMENT RECEIVED';
+    if (intent === 'split_payment') return 'SPLIT PAYMENT';
+    if (intent === 'stock_out') return 'STOCK OUT';
+    if (intent === 'change_returned') return 'CHANGE RETURNED';
+    return 'CREDIT SALE';
+  };
+
   return (
     <div className="bg-wa-darkHeader border-t border-slate-800 px-3 sm:px-4 py-3 space-y-2.5">
       {/* Live Deterministic Three-Tier Parse Preview */}
@@ -140,7 +149,7 @@ export default function VoiceDictationBar({
                   livePreview.intent
                 )}`}
               >
-                {livePreview.intent.replace('_', ' ')}
+                {formatIntentLabel(livePreview.intent)}
               </span>
 
               {livePreview.customer && (

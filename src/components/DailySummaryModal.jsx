@@ -111,7 +111,7 @@ export default function DailySummaryModal({
             <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
               <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
                 <Wallet className="w-3.5 h-3.5 text-amber-400" />
-                <span>New Kadam Today</span>
+                <span>New Credit Today</span>
               </div>
               <div className="text-lg font-bold text-amber-300 mt-1">
                 {formatINR(summary.newKadamExtended, isMasked)}
@@ -119,7 +119,7 @@ export default function DailySummaryModal({
             </div>
 
             <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-              <div className="text-[11px] text-slate-400">Total Kadam Book</div>
+              <div className="text-[11px] text-slate-400">Total Credit Book</div>
               <div className="text-lg font-bold text-rose-400 mt-1">
                 {formatINR(summary.totalOutstandingBook, isMasked)}
               </div>
