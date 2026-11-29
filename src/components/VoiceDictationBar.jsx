@@ -13,28 +13,24 @@ import { formatINR } from '../utils/cryptoVault.js';
 
 const SAMPLE_UTTERANCES = [
   {
+    label: 'Tier 1: Spoken Rate (56 vecham)',
+    text: 'Fathima Teacher 2 kilo ari 56 vecham'
+  },
+  {
+    label: 'Tier 2: Saved List Rate',
+    text: 'Chechikku ara kilo velichenna kadam'
+  },
+  {
+    label: 'Tier 3: New Item (ratePending)',
+    text: 'Babu Chettan 2 packet maggi kadam'
+  },
+  {
     label: 'Split UPI + Kadam',
     text: 'Fathima Teacher 500-il 200 GPay thannu, baki kadam'
   },
   {
     label: 'Self-Correction (alla)',
     text: 'Ramesh Master 600 alla 491 roopa kadam ezhuthu'
-  },
-  {
-    label: 'Pronoun + Fraction',
-    text: 'Chechikku ara kilo velichenna kadam'
-  },
-  {
-    label: 'Cash-In (-il ninnu)',
-    text: 'Babuvil ninnu 300 GPay kitti'
-  },
-  {
-    label: 'Duplicate Name Queue',
-    text: 'Rameshinu 2 kilo ari kadam'
-  },
-  {
-    label: '40% GST Cola',
-    text: 'Babu Chettan 2 kuppi pepsi kadam'
   },
   {
     label: 'Stock-Out Alert',
@@ -44,6 +40,7 @@ const SAMPLE_UTTERANCES = [
 
 export default function VoiceDictationBar({
   customers = [],
+  itemPrices = [],
   itemRateMemory = {},
   activeCustomer = null,
   lastActiveCustomer = null,
@@ -58,7 +55,6 @@ export default function VoiceDictationBar({
   const inputRef = useRef(null);
   const recognitionRef = useRef(null);
 
-  // Ctrl+K / Cmd+K quick focus for Wispr Flow hotkey dictation
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -73,6 +69,7 @@ export default function VoiceDictationBar({
   const livePreview = inputText.trim()
     ? parseKiranaUtterance(inputText, {
         customers,
+        itemPrices,
         itemRateMemory,
         context: { activeCustomer, lastActiveCustomer },
         localePref
@@ -133,7 +130,7 @@ export default function VoiceDictationBar({
 
   return (
     <div className="bg-wa-darkHeader border-t border-slate-800 px-3 sm:px-4 py-3 space-y-2.5">
-      {/* Live Deterministic Parse Preview Pill (Zero LLM Math Hallucination) */}
+      {/* Live Deterministic Three-Tier Parse Preview */}
       {livePreview && (
         <div className="p-3 rounded-xl bg-slate-950/95 border border-slate-700/80 text-xs space-y-1.5 shadow-lg">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -169,14 +166,10 @@ export default function VoiceDictationBar({
 
             {livePreview.intent !== 'stock_out' && (
               <div className="font-mono font-bold text-sm text-emerald-400">
-                {livePreview.intent === 'split_payment' && livePreview.splitDetails
-                  ? `Total ${formatINR(livePreview.splitDetails.totalAmount, isMasked)} (Paid ${formatINR(
-                      livePreview.splitDetails.paidAmount,
-                      isMasked
-                    )} ${livePreview.splitDetails.paidChannel} + Kadam ${formatINR(
-                      livePreview.splitDetails.kadamAmount,
-                      isMasked
-                    )})`
+                {livePreview.ratePending
+                  ? 'Rate Pending (Tier 3)'
+                  : livePreview.intent === 'split_payment' && livePreview.splitDetails
+                  ? `Total ${formatINR(livePreview.splitDetails.totalAmount, isMasked)}`
                   : formatINR(livePreview.amount, isMasked)}
               </div>
             )}
@@ -187,9 +180,18 @@ export default function VoiceDictationBar({
               {livePreview.items.map((it) => (
                 <span
                   key={it.key}
-                  className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[11px] text-slate-300"
+                  className={`px-2 py-0.5 rounded-md border text-[11px] ${
+                    it.ratePending
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                      : it.priceTier === 1
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-300'
+                  }`}
                 >
-                  {it.nameEn} × {it.qty} {it.unit} (₹{it.lineTotal} · {it.gstSlab}% GST)
+                  {it.nameEn} × {it.qty} {it.unit}{' '}
+                  {it.ratePending
+                    ? '(Tier 3: ratePending)'
+                    : `(₹${it.unitRate}/${it.unit} = ₹${it.lineTotal} · Tier ${it.priceTier})`}
                 </span>
               ))}
             </div>
@@ -201,22 +203,22 @@ export default function VoiceDictationBar({
               <span className="truncate">{livePreview.readbackText}</span>
             </span>
 
-            {livePreview.needsQuietReview ? (
+            {livePreview.ratePending ? (
               <span className="inline-flex items-center gap-1 text-amber-400 shrink-0 font-medium">
                 <AlertTriangle className="w-3.5 h-3.5" />
-                Queues for Quiet-Hour Review
+                Logs immediately with ratePending: true
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-emerald-400 shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Deterministic Match
+                Ready for Confirmation
               </span>
             )}
           </div>
         </div>
       )}
 
-      {/* Sample Voice Chips for Instant Hackathon Testing */}
+      {/* Sample Voice Chips */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
           <button
@@ -247,7 +249,7 @@ export default function VoiceDictationBar({
         <button
           type="button"
           onClick={() => setSpeechLang((l) => (l === 'ml-IN' ? 'en-IN' : 'ml-IN'))}
-          title="Toggle Web Speech locale (Malayalam India / English India)"
+          title="Toggle Web Speech locale"
           className="shrink-0 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[10px] font-mono text-slate-300 hover:border-emerald-500/50 cursor-pointer"
         >
           {speechLang}
@@ -277,8 +279,8 @@ export default function VoiceDictationBar({
             onChange={(e) => setInputText(e.target.value)}
             placeholder={
               activeCustomer
-                ? `Dictate with Wispr Flow for ${activeCustomer.name} (Ctrl+K)… e.g. "2 kilo ari 150 baki"`
-                : 'Dictate with Wispr Flow (Ctrl+K)… e.g. "Fathima Teacher 500-il 200 GPay thannu, baki kadam"'
+                ? `Dictate with Wispr Flow for ${activeCustomer.name} (Ctrl+K)… e.g. "2 kilo ari 56 vecham"`
+                : 'Dictate with Wispr Flow (Ctrl+K)… e.g. "Fathima Teacher 2 kilo ari 56 vecham"'
             }
             className="w-full pl-4 pr-24 py-3 rounded-2xl bg-slate-950 border border-slate-700/90 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
           />
@@ -291,7 +293,7 @@ export default function VoiceDictationBar({
           type="submit"
           disabled={!inputText.trim()}
           className="p-3 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-bold shadow-lg shadow-emerald-500/20 transition shrink-0 cursor-pointer"
-          title="Post Ledger Entry"
+          title="Parse Dictation"
         >
           <Send className="w-5 h-5" />
         </button>

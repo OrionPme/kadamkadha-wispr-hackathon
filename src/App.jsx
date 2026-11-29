@@ -18,27 +18,38 @@ import {
   Store,
   Sparkles,
   AlertTriangle,
-  PackageX
+  PackageX,
+  Settings,
+  Zap,
+  BookmarkPlus
 } from 'lucide-react';
 
 import SetupWizard from './components/SetupWizard.jsx';
 import PinLockModal from './components/PinLockModal.jsx';
 import VoiceDictationBar from './components/VoiceDictationBar.jsx';
+import EntryConfirmationCard from './components/EntryConfirmationCard.jsx';
 import WhatsAppSlipModal from './components/WhatsAppSlipModal.jsx';
 import QuietReviewPanel from './components/QuietReviewPanel.jsx';
 import DailySummaryModal from './components/DailySummaryModal.jsx';
+import SettingsModal from './components/SettingsModal.jsx';
 
 import {
   hasEncryptedVault,
   getVaultInspectionMeta,
   saveEncryptedVault,
+  saveEncryptedItemPrices,
   unlockEncryptedVault,
   clearEncryptedVault,
+  getSeededItemPrices,
+  normalizeItemPrices,
+  itemPricesToRateMemoryMap,
+  isItemRateStale,
   formatINR,
   maskPhone
 } from './utils/cryptoVault.js';
 import {
   parseKiranaUtterance,
+  buildSpokenReadback,
   speakReadback
 } from './utils/parserEngine.js';
 import {
@@ -47,7 +58,6 @@ import {
 } from './utils/taxEngine.js';
 import {
   DEMO_DEFAULT_PIN,
-  buildDefaultItemRateMemory,
   createSampleKeralaShopState
 } from './data/sampleShopData.js';
 
@@ -57,25 +67,29 @@ export default function App() {
   const [vaultState, setVaultState] = useState(null);
   const [vaultMeta, setVaultMeta] = useState(null);
 
-  // UI state
-  const [selectedCustomerId, setSelectedCustomerId] = useState(null); // null = All Counter Stream
+  // UI & Counter Throughput Modes
+  const [selectedCustomerId, setSelectedCustomerId] = useState(null);
   const [lastActiveCustomerId, setLastActiveCustomerId] = useState('cust_fathima');
   const [searchQuery, setSearchQuery] = useState('');
-  const [isMasked, setIsMasked] = useState(false); // Shoulder-surfing counter privacy toggle
+  const [isMasked, setIsMasked] = useState(false);
   const [audioReadback, setAudioReadback] = useState(true);
+  const [rushHourMode, setRushHourMode] = useState(false);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [toastBanner, setToastBanner] = useState(null);
 
+  // Post-recording confirmation card state
+  const [pendingConfirmationDraft, setPendingConfirmationDraft] = useState(null);
+
   // Modals / Drawers
-  const [slipCustomer, setSlipCustomer] = useState(null);
+  const [slipModalContext, setSlipModalContext] = useState(null); // { customer, singleEntry }
   const [showQuietQueue, setShowQuietQueue] = useState(false);
   const [showDailySummary, setShowDailySummary] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showAddCustomer, setShowAddCustomer] = useState(false);
   const [newCustName, setNewCustName] = useState('');
   const [newCustPhone, setNewCustPhone] = useState('');
   const [newCustArea, setNewCustArea] = useState('');
 
-  // Track online/offline PWA state
   useEffect(() => {
     const goOnline = () => setIsOnline(true);
     const goOffline = () => setIsOnline(false);
@@ -87,7 +101,6 @@ export default function App() {
     };
   }, []);
 
-  // Check IndexedDB / localStorage encrypted vault on initial boot
   useEffect(() => {
     let mounted = true;
     async function checkVault() {
@@ -117,23 +130,30 @@ export default function App() {
   };
 
   const persistVaultUpdate = async (nextState, pinOverride = sessionPin) => {
-    setVaultState(nextState);
+    const normalizedPrices = normalizeItemPrices(nextState.itemPrices);
+    const syncedState = {
+      ...nextState,
+      itemPrices: normalizedPrices,
+      itemRateMemory: itemPricesToRateMemoryMap(normalizedPrices)
+    };
+    setVaultState(syncedState);
     if (pinOverride) {
-      await saveEncryptedVault(nextState, pinOverride);
+      await saveEncryptedVault(syncedState, pinOverride);
       const meta = await getVaultInspectionMeta();
       setVaultMeta(meta);
     }
   };
 
-  // Setup Wizard handlers
   const handleCompleteSetup = async (shopProfile, pin) => {
+    const seededPrices = getSeededItemPrices();
     const initialState = {
       shopProfile,
       customers: [],
       entries: [],
       quietReviewQueue: [],
       stockAlerts: [],
-      itemRateMemory: buildDefaultItemRateMemory()
+      itemPrices: seededPrices,
+      itemRateMemory: itemPricesToRateMemoryMap(seededPrices)
     };
     await saveEncryptedVault(initialState, pin);
     const meta = await getVaultInspectionMeta();
@@ -141,7 +161,7 @@ export default function App() {
     setVaultState(initialState);
     setVaultMeta(meta);
     setBootStatus('unlocked');
-    showToast(`${shopProfile.shopName} encrypted & ready for Wispr Flow dictation!`);
+    showToast(`${shopProfile.shopName} encrypted & seeded with weekly Kerala kirana rates!`);
   };
 
   const handleQuickLoadDemo = async () => {
@@ -168,6 +188,7 @@ export default function App() {
   const handleLockCounter = () => {
     setSessionPin('');
     setVaultState(null);
+    setPendingConfirmationDraft(null);
     setBootStatus('locked');
   };
 
@@ -179,13 +200,21 @@ export default function App() {
     setBootStatus('setup');
   };
 
-  // Derived active customer & filtered customer list
   const customers = vaultState?.customers || [];
   const entries = vaultState?.entries || [];
   const quietReviewQueue = vaultState?.quietReviewQueue || [];
   const stockAlerts = vaultState?.stockAlerts || [];
+  const itemPrices = useMemo(
+    () => normalizeItemPrices(vaultState?.itemPrices),
+    [vaultState?.itemPrices]
+  );
   const itemRateMemory = vaultState?.itemRateMemory || {};
   const shopProfile = vaultState?.shopProfile || {};
+
+  const stalePricesCount = useMemo(
+    () => itemPrices.filter((p) => isItemRateStale(p.updatedAt)).length,
+    [itemPrices]
+  );
 
   const activeCustomer = useMemo(
     () => customers.find((c) => c.id === selectedCustomerId) || null,
@@ -220,89 +249,21 @@ export default function App() {
   const totalPendingNotifications =
     quietReviewQueue.length + stockAlerts.filter((s) => !s.resolved).length;
 
-  // Submit voice or text utterance through Deterministic Kirana Parser
-  const handleSubmitUtterance = async (rawText) => {
-    const parsed = parseKiranaUtterance(rawText, {
-      customers,
-      itemRateMemory,
-      context: { activeCustomer, lastActiveCustomer },
-      localePref: shopProfile.languagePref || 'Manglish'
-    });
-    if (!parsed) return;
-
+  /**
+   * Commits a confirmed or Priority-3 immediate entry to the encrypted vault
+   */
+  const commitFinalizedEntry = async (finalized) => {
     const nowIso = new Date().toISOString();
-
-    // Case A: Voice Stock-Out Alert ("Velichenna stock theernnu")
-    if (parsed.intent === 'stock_out') {
-      const firstItem = parsed.items[0] || {
-        key: 'general',
-        nameEn: 'Counter Item',
-        nameMl: 'സാധനം'
-      };
-      const nextStockAlerts = [
-        {
-          id: `stk_${Date.now()}`,
-          itemKey: firstItem.key,
-          itemNameEn: firstItem.nameEn,
-          itemNameMl: firstItem.nameMl,
-          rawTranscript: parsed.rawInput,
-          timestamp: nowIso,
-          resolved: false
-        },
-        ...stockAlerts
-      ];
-      await persistVaultUpdate({
-        ...vaultState,
-        stockAlerts: nextStockAlerts
-      });
-      speakReadback(parsed.readbackText, audioReadback);
-      showToast(parsed.readbackText, 'amber');
-      return;
-    }
-
-    // Case B: Needs Quiet-Hour Disambiguation (e.g., Duplicate "Ramesh" or missing amount/customer)
-    if (parsed.needsQuietReview) {
-      const queueItem = {
-        id: `qr_${Date.now()}`,
-        type: parsed.reviewReasons.includes('duplicate_neighborhood_name')
-          ? 'duplicate_neighborhood_name'
-          : 'needs_clarification',
-        rawTranscript: parsed.rawInput,
-        spokenRootName: parsed.spokenRootName,
-        amount: parsed.amount,
-        intent: parsed.intent,
-        paymentChannel: parsed.paymentChannel,
-        splitDetails: parsed.splitDetails,
-        items: parsed.items,
-        candidates: parsed.ambiguousCandidates.map((c) => ({
-          id: c.id,
-          name: c.name,
-          neighborhood: c.neighborhood
-        })),
-        createdAt: nowIso
-      };
-
-      await persistVaultUpdate({
-        ...vaultState,
-        quietReviewQueue: [queueItem, ...quietReviewQueue]
-      });
-      showToast(
-        `Queued for Quiet-Hour Review (${parsed.reviewReasons.join(', ').replace(/_/g, ' ')}) — rush-hour flow uninterrupted.`,
-        'amber'
-      );
-      return;
-    }
-
-    // Case C: Clean Deterministic Ledger Entry
     let updatedCustomers = [...customers];
-    let targetCustomer = parsed.customer;
+    let targetCustomer = finalized.customer;
 
-    if (targetCustomer?.isNewCustomer) {
+    if (!targetCustomer || targetCustomer.isNewCustomer) {
+      const custName = targetCustomer?.name || 'Walk-in Customer';
       targetCustomer = {
         id: `cust_${Date.now()}`,
-        name: targetCustomer.name,
-        aliases: [targetCustomer.name.toLowerCase()],
-        phone: '',
+        name: custName,
+        aliases: [custName.toLowerCase()],
+        phone: targetCustomer?.phone || '',
         neighborhood: 'Walk-in / Counter',
         balance: 0,
         lastUpdated: nowIso
@@ -311,46 +272,79 @@ export default function App() {
     }
 
     let balanceDelta = 0;
-    if (parsed.intent === 'kadam_given') {
-      balanceDelta = Number(parsed.amount || 0);
-    } else if (parsed.intent === 'payment_received') {
-      balanceDelta = -Number(parsed.amount || 0);
-    } else if (parsed.intent === 'split_payment' && parsed.splitDetails) {
-      balanceDelta = Number(parsed.splitDetails.kadamAmount || 0);
+    if (finalized.intent === 'kadam_given') {
+      balanceDelta = Number(finalized.amount || 0);
+    } else if (finalized.intent === 'payment_received') {
+      balanceDelta = -Number(finalized.amount || 0);
+    } else if (finalized.intent === 'split_payment' && finalized.splitDetails) {
+      balanceDelta = Number(finalized.splitDetails.kadamAmount || 0);
     }
 
-    updatedCustomers = updatedCustomers.map((c) => {
-      if (c.id !== targetCustomer.id) return c;
-      return {
-        ...c,
-        balance: Number((Number(c.balance || 0) + balanceDelta).toFixed(2)),
-        lastUpdated: nowIso
-      };
-    });
+    updatedCustomers = updatedCustomers.map((c) =>
+      c.id === targetCustomer.id
+        ? {
+            ...c,
+            balance: Number((Number(c.balance || 0) + balanceDelta).toFixed(2)),
+            lastUpdated: nowIso
+          }
+        : c
+    );
 
+    // Apply any immediate rate updates checked in EntryConfirmationCard
+    let nextItemPrices = [...itemPrices];
+    if (Array.isArray(finalized.ratesToSaveImmediately) && finalized.ratesToSaveImmediately.length > 0) {
+      for (const r of finalized.ratesToSaveImmediately) {
+        const idx = nextItemPrices.findIndex((p) => p.id === r.itemId);
+        if (idx >= 0) {
+          nextItemPrices[idx] = {
+            ...nextItemPrices[idx],
+            rate: Number(r.suggestedUnitRate),
+            unit: r.unit || nextItemPrices[idx].unit,
+            updatedAt: nowIso
+          };
+        } else {
+          nextItemPrices.push({
+            id: r.itemId,
+            name: r.itemName,
+            aliases: [r.itemId, r.itemName.toLowerCase()],
+            unit: r.unit || 'pcs',
+            rate: Number(r.suggestedUnitRate),
+            gstSlab: Number(r.gstSlab ?? 5),
+            hsn: '9999',
+            updatedAt: nowIso
+          });
+        }
+      }
+    }
+
+    const entryId = `ent_${Date.now()}`;
     const newEntry = {
-      id: `ent_${Date.now()}`,
+      id: entryId,
       customerId: targetCustomer.id,
       customerName: targetCustomer.name,
-      intent: parsed.intent,
-      amount: parsed.amount,
-      paymentChannel: parsed.paymentChannel,
-      splitDetails: parsed.splitDetails || null,
-      items: parsed.items || [],
-      selfCorrectionApplied: parsed.selfCorrectionApplied,
-      rawTranscript: parsed.rawInput,
+      intent: finalized.intent,
+      amount: Number(finalized.amount || 0),
+      paymentChannel: finalized.paymentChannel || 'CREDIT',
+      splitDetails: finalized.splitDetails || null,
+      items: finalized.items || [],
+      ratePending: Boolean(finalized.ratePending),
+      rateChangeSuggestions: finalized.rateChangeSuggestions || [],
+      selfCorrectionApplied: Boolean(finalized.selfCorrectionApplied),
+      rawTranscript: finalized.rawInput,
       timestamp: nowIso
     };
 
+    // Priority 3: If `ratePending: true`, also queue in Quiet-Hour Review without blocking counter
     const nextQueue = [...quietReviewQueue];
-    if (parsed.rateMemoryPrompt) {
+    if (newEntry.ratePending) {
       nextQueue.unshift({
-        id: `qr_rate_${Date.now()}`,
-        type: 'rate_memory_confirm',
-        rawTranscript: parsed.rawInput,
+        id: `qr_pending_${Date.now()}`,
+        type: 'rate_pending',
+        entryId,
         customerId: targetCustomer.id,
         customerName: targetCustomer.name,
-        ratePrompt: parsed.rateMemoryPrompt,
+        rawTranscript: finalized.rawInput,
+        pendingItems: (finalized.items || []).filter((i) => i.ratePending),
         createdAt: nowIso
       });
     }
@@ -359,15 +353,269 @@ export default function App() {
       ...vaultState,
       customers: updatedCustomers,
       entries: [...entries, newEntry],
-      quietReviewQueue: nextQueue
+      quietReviewQueue: nextQueue,
+      itemPrices: nextItemPrices
     });
 
     setLastActiveCustomerId(targetCustomer.id);
-    speakReadback(parsed.readbackText, audioReadback);
-    showToast(parsed.readbackText, 'emerald');
+    setPendingConfirmationDraft(null);
+
+    const readback = buildSpokenReadback(
+      { ...finalized, customer: targetCustomer },
+      shopProfile.languagePref || 'Manglish'
+    );
+    speakReadback(readback, audioReadback);
+    showToast(readback, newEntry.ratePending ? 'amber' : 'emerald');
   };
 
-  // Resolve Duplicate Neighborhood Customer from Quiet-Hour Queue
+  /**
+   * Handles voice or Wispr Flow dictation submission:
+   * - Stock-out alert -> immediate log
+   * - Active Rush-Hour Mode -> bypasses confirmation popup and sends straight to Quiet-Hour Review queue
+   * - Priority 3 (`ratePending: true` unknown item with no spoken rate) -> logs immediately with `ratePending: true` to ledger + Quiet-Hour Review
+   * - Normal Counter Mode -> displays compact `EntryConfirmationCard` for inline review/edit before saving
+   */
+  const handleSubmitUtterance = async (rawText) => {
+    const parsed = parseKiranaUtterance(rawText, {
+      customers,
+      itemPrices,
+      itemRateMemory,
+      context: { activeCustomer, lastActiveCustomer },
+      localePref: shopProfile.languagePref || 'Manglish'
+    });
+    if (!parsed) return;
+
+    const nowIso = new Date().toISOString();
+
+    // 1. Voice Stock-Out Alert
+    if (parsed.intent === 'stock_out') {
+      const firstItem = parsed.items[0] || {
+        key: 'general',
+        nameEn: 'Counter Item',
+        nameMl: 'സാധനം'
+      };
+      await persistVaultUpdate({
+        ...vaultState,
+        stockAlerts: [
+          {
+            id: `stk_${Date.now()}`,
+            itemKey: firstItem.key,
+            itemNameEn: firstItem.nameEn,
+            itemNameMl: firstItem.nameMl,
+            rawTranscript: parsed.rawInput,
+            timestamp: nowIso,
+            resolved: false
+          },
+          ...stockAlerts
+        ]
+      });
+      speakReadback(parsed.readbackText, audioReadback);
+      showToast(parsed.readbackText, 'amber');
+      return;
+    }
+
+    // 2. Active Rush-Hour Mode: bypass blocking confirmation popups -> straight to Quiet-Hour Review queue
+    if (rushHourMode) {
+      const queueItem = parsed.ambiguousCandidates?.length > 1
+        ? {
+            id: `qr_${Date.now()}`,
+            type: 'duplicate_neighborhood_name',
+            rawTranscript: parsed.rawInput,
+            spokenRootName: parsed.spokenRootName,
+            amount: parsed.amount,
+            intent: parsed.intent,
+            paymentChannel: parsed.paymentChannel,
+            splitDetails: parsed.splitDetails,
+            items: parsed.items,
+            candidates: parsed.ambiguousCandidates.map((c) => ({
+              id: c.id,
+              name: c.name,
+              neighborhood: c.neighborhood
+            })),
+            createdAt: nowIso
+          }
+        : {
+            id: `qr_rush_${Date.now()}`,
+            type: 'rush_hour_entry',
+            rawTranscript: parsed.rawInput,
+            customerId: parsed.customer?.id || null,
+            customerName: parsed.customer?.name || 'Walk-in Customer',
+            customerObj: parsed.customer,
+            amount: parsed.amount,
+            intent: parsed.intent,
+            paymentChannel: parsed.paymentChannel,
+            splitDetails: parsed.splitDetails,
+            items: parsed.items,
+            ratePending: parsed.ratePending,
+            rateChangeSuggestions: parsed.rateChangeSuggestions,
+            createdAt: nowIso
+          };
+
+      await persistVaultUpdate({
+        ...vaultState,
+        quietReviewQueue: [queueItem, ...quietReviewQueue]
+      });
+      showToast('⚡ Rush-Hour Mode: Sent straight to Quiet-Hour Review — counter clear!', 'amber');
+      return;
+    }
+
+    // 3. Priority 3: New/unknown item with no rate spoken -> log immediately with `ratePending: true` without blocking counter
+    if (parsed.ratePending && parsed.ambiguousCandidates.length <= 1) {
+      await commitFinalizedEntry(parsed);
+      return;
+    }
+
+    // 4. Standard Post-Recording Confirmation Step (`EntryConfirmationCard`)
+    setPendingConfirmationDraft(parsed);
+  };
+
+  // One-tap pill on Ledger Entry Card: "Save ₹56/kg as new default?"
+  const handleSaveEntryRatePill = async (entryId, suggestion) => {
+    const nowIso = new Date().toISOString();
+    const exists = itemPrices.some((p) => p.id === suggestion.itemId);
+    const nextItemPrices = exists
+      ? itemPrices.map((p) =>
+          p.id === suggestion.itemId
+            ? { ...p, rate: Number(suggestion.suggestedUnitRate), unit: suggestion.unit || p.unit, updatedAt: nowIso }
+            : p
+        )
+      : [
+          ...itemPrices,
+          {
+            id: suggestion.itemId,
+            name: suggestion.itemName,
+            aliases: [suggestion.itemId, suggestion.itemName.toLowerCase()],
+            unit: suggestion.unit || 'pcs',
+            rate: Number(suggestion.suggestedUnitRate),
+            gstSlab: Number(suggestion.gstSlab ?? 5),
+            hsn: '9999',
+            updatedAt: nowIso
+          }
+        ];
+
+    const updatedEntries = entries.map((e) =>
+      e.id === entryId
+        ? {
+            ...e,
+            rateChangeSuggestions: (e.rateChangeSuggestions || []).filter(
+              (s) => s.itemId !== suggestion.itemId
+            )
+          }
+        : e
+    );
+
+    await persistVaultUpdate({
+      ...vaultState,
+      entries: updatedEntries,
+      itemPrices: nextItemPrices
+    });
+    showToast(
+      `Saved ₹${suggestion.suggestedUnitRate}/${suggestion.unit} as new default for ${suggestion.itemName}!`,
+      'emerald'
+    );
+  };
+
+  // Resolve Priority 3 `ratePending` item from Quiet-Hour Review
+  const handleResolveRatePendingItem = async (queueItem, pendingItem, enteredRate) => {
+    const nowIso = new Date().toISOString();
+    const addedLineAmount = Number((Number(pendingItem.qty || 1) * enteredRate).toFixed(2));
+
+    // 1. Update ledger entry items, amount & `ratePending` flag
+    const updatedEntries = entries.map((e) => {
+      if (e.id !== queueItem.entryId) return e;
+      const nextItems = (e.items || []).map((it) =>
+        it.key === pendingItem.key
+          ? { ...it, unitRate: enteredRate, lineTotal: addedLineAmount, ratePending: false }
+          : it
+      );
+      const stillPending = nextItems.some((it) => it.ratePending);
+      const nextAmount = Number(
+        nextItems.reduce((s, it) => s + Number(it.lineTotal || 0), 0).toFixed(2)
+      );
+      return {
+        ...e,
+        items: nextItems,
+        amount: nextAmount,
+        ratePending: stillPending
+      };
+    });
+
+    // 2. Update customer balance with the newly priced item total
+    const updatedCustomers = customers.map((c) =>
+      c.id === queueItem.customerId
+        ? {
+            ...c,
+            balance: Number((Number(c.balance || 0) + addedLineAmount).toFixed(2)),
+            lastUpdated: nowIso
+          }
+        : c
+    );
+
+    // 3. Add/update the new item in encrypted weekly `itemPrices`
+    const itemId = pendingItem.id || pendingItem.key;
+    const exists = itemPrices.some((p) => p.id === itemId);
+    const nextItemPrices = exists
+      ? itemPrices.map((p) =>
+          p.id === itemId ? { ...p, rate: enteredRate, updatedAt: nowIso } : p
+        )
+      : [
+          ...itemPrices,
+          {
+            id: itemId,
+            name: pendingItem.name || pendingItem.nameEn,
+            aliases: [itemId, (pendingItem.name || pendingItem.nameEn).toLowerCase()],
+            unit: pendingItem.unit || 'pcs',
+            rate: enteredRate,
+            gstSlab: Number(pendingItem.gstSlab ?? 5),
+            hsn: '9999',
+            updatedAt: nowIso
+          }
+        ];
+
+    // 4. Update or clear queue item
+    const remainingPending = (queueItem.pendingItems || []).filter(
+      (pi) => pi.key !== pendingItem.key
+    );
+    const nextQueue =
+      remainingPending.length > 0
+        ? quietReviewQueue.map((q) =>
+            q.id === queueItem.id ? { ...q, pendingItems: remainingPending } : q
+          )
+        : quietReviewQueue.filter((q) => q.id !== queueItem.id);
+
+    await persistVaultUpdate({
+      ...vaultState,
+      customers: updatedCustomers,
+      entries: updatedEntries,
+      quietReviewQueue: nextQueue,
+      itemPrices: nextItemPrices
+    });
+
+    showToast(
+      `Updated ${pendingItem.name || pendingItem.nameEn} to ₹${enteredRate}/${pendingItem.unit} (₹${addedLineAmount}) & saved to Price List!`,
+      'emerald'
+    );
+  };
+
+  // Approve Rush-Hour Bypassed Entry from Quiet-Hour Queue
+  const handleApproveRushHourEntry = async (queueItem) => {
+    await persistVaultUpdate({
+      ...vaultState,
+      quietReviewQueue: quietReviewQueue.filter((q) => q.id !== queueItem.id)
+    });
+    await commitFinalizedEntry({
+      rawInput: queueItem.rawTranscript,
+      customer: queueItem.customerObj || customers.find((c) => c.id === queueItem.customerId),
+      intent: queueItem.intent || 'kadam_given',
+      amount: queueItem.amount,
+      paymentChannel: queueItem.paymentChannel,
+      splitDetails: queueItem.splitDetails,
+      items: queueItem.items || [],
+      ratePending: queueItem.ratePending,
+      rateChangeSuggestions: queueItem.rateChangeSuggestions || []
+    });
+  };
+
   const handleResolveDuplicateCustomer = async (queueItem, chosenCustomerId) => {
     const chosen = customers.find((c) => c.id === chosenCustomerId);
     if (!chosen) return;
@@ -411,21 +659,35 @@ export default function App() {
   };
 
   const handleConfirmRateUpdate = async (queueItem) => {
-    const { itemKey, suggestedUnitRate, unit, itemNameEn } = queueItem.ratePrompt;
-    const nextMemory = {
-      ...itemRateMemory,
-      [itemKey]: {
-        rate: suggestedUnitRate,
-        unit,
-        locked: true
-      }
-    };
+    const { itemKey, itemId, suggestedUnitRate, unit, itemName, itemNameEn } = queueItem.ratePrompt;
+    const targetId = itemId || itemKey;
+    const nowIso = new Date().toISOString();
+    const nextItemPrices = itemPrices.map((p) =>
+      p.id === targetId ? { ...p, rate: Number(suggestedUnitRate), updatedAt: nowIso } : p
+    );
     await persistVaultUpdate({
       ...vaultState,
-      itemRateMemory: nextMemory,
+      itemPrices: nextItemPrices,
       quietReviewQueue: quietReviewQueue.filter((q) => q.id !== queueItem.id)
     });
-    showToast(`Locked ${itemNameEn} shelf rate at ₹${suggestedUnitRate}/${unit}`, 'emerald');
+    showToast(`Locked ${itemName || itemNameEn} rate at ₹${suggestedUnitRate}/${unit}`, 'emerald');
+  };
+
+  const handleSaveItemPricesFromSettings = async (updatedList) => {
+    if (sessionPin) {
+      await saveEncryptedItemPrices(updatedList, sessionPin);
+    }
+    await persistVaultUpdate({
+      ...vaultState,
+      itemPrices: updatedList
+    });
+  };
+
+  const handleSaveShopProfileFromSettings = async (nextProfile) => {
+    await persistVaultUpdate({
+      ...vaultState,
+      shopProfile: nextProfile
+    });
   };
 
   const handleDismissReviewItem = async (id) => {
@@ -480,7 +742,6 @@ export default function App() {
     showToast(`Added ${created.name} to encrypted customer directory`);
   };
 
-  // Boot Screens
   if (bootStatus === 'checking') {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center text-sm">
@@ -517,7 +778,7 @@ export default function App() {
   return (
     <div className="h-screen flex flex-col bg-wa-darkBg text-slate-100 overflow-hidden">
       {/* Top Counter Status & Privacy Bar */}
-      <header className="px-4 py-2.5 bg-wa-teal border-b border-emerald-900/60 flex items-center justify-between gap-3 shrink-0">
+      <header className="px-4 py-2.5 bg-wa-teal border-b border-emerald-900/60 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-emerald-400/20 border border-emerald-300/30 flex items-center justify-center font-bold text-emerald-200 shrink-0">
             ക
@@ -527,13 +788,6 @@ export default function App() {
               <h1 className="font-bold text-sm sm:text-base text-white truncate">
                 {shopProfile.shopName || 'Kadamkadha Counter'}
               </h1>
-              <span className="hidden md:inline-block text-[10px] px-2 py-0.5 rounded-full bg-black/25 text-emerald-200 border border-emerald-300/20 uppercase font-semibold">
-                {shopProfile.taxMode === 'regular_gst'
-                  ? `GSTIN: ${shopProfile.gstin}`
-                  : shopProfile.taxMode === 'composition'
-                  ? 'Composition 1%'
-                  : 'Small Shop (<₹40L)'}
-              </span>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-emerald-100/80">
               <span className="inline-flex items-center gap-1">
@@ -545,14 +799,48 @@ export default function App() {
                 {isOnline ? 'Offline-First Ready' : 'Offline Mode Active'}
               </span>
               <span>·</span>
-              <span>AES-256-GCM Encrypted</span>
+              <span>AES-256-GCM Vault</span>
             </div>
           </div>
         </div>
 
         {/* Counter Quick Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Quiet-Hour Review Queue Button */}
+          {/* Rush-Hour Mode Fast-Throughput Toggle */}
+          <button
+            type="button"
+            onClick={() => setRushHourMode((r) => !r)}
+            title="Rush-Hour Mode: Bypass confirmation popups and send dictated entries straight to Quiet-Hour Review"
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+              rushHourMode
+                ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md shadow-amber-500/20'
+                : 'bg-black/25 hover:bg-black/40 text-emerald-100 border-emerald-300/25'
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{rushHourMode ? 'Rush Mode ON' : 'Rush Mode'}</span>
+          </button>
+
+          {/* Settings & Weekly Item Price List */}
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            title="Settings & Weekly Item Price List"
+            className="relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-xs text-emerald-100 border border-emerald-300/25 transition cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5 text-emerald-300" />
+            <span className="hidden sm:inline">Prices</span>
+            {stalePricesCount > 0 && (
+              <span
+                title={`${stalePricesCount} rates older than 7 days`}
+                className="px-1.5 py-0.2 rounded-full bg-amber-500/30 text-amber-200 border border-amber-400/40 text-[10px] font-semibold"
+              >
+                7d+
+              </span>
+            )}
+          </button>
+
+          {/* Quiet-Hour Review Queue */}
           <button
             type="button"
             onClick={() => setShowQuietQueue(true)}
@@ -560,7 +848,7 @@ export default function App() {
             title="Quiet-Hour Review Queue & Stock Alerts"
           >
             <Clock className="w-3.5 h-3.5 text-amber-300" />
-            <span className="hidden sm:inline">Review</span>
+            <span className="hidden lg:inline">Review</span>
             {totalPendingNotifications > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 font-bold text-[10px]">
                 {totalPendingNotifications}
@@ -576,14 +864,14 @@ export default function App() {
             title="End-of-Day GST Summary & CA CSV Export"
           >
             <Calculator className="w-3.5 h-3.5 text-emerald-300" />
-            <span className="hidden sm:inline">GST &amp; CA CSV</span>
+            <span className="hidden lg:inline">CA CSV</span>
           </button>
 
-          {/* Shoulder-Surfing Privacy Mask Toggle */}
+          {/* Privacy Mask */}
           <button
             type="button"
             onClick={() => setIsMasked((m) => !m)}
-            title="Toggle Counter Privacy Mask (hides ₹ balances & phone numbers from onlookers)"
+            title="Toggle Counter Privacy Mask"
             className={`p-2 rounded-xl border transition cursor-pointer ${
               isMasked
                 ? 'bg-amber-400 text-slate-950 border-amber-300'
@@ -597,13 +885,13 @@ export default function App() {
           <button
             type="button"
             onClick={() => setAudioReadback((a) => !a)}
-            title="Toggle Spoken Malayalam/Manglish Audio Readback"
+            title="Toggle Spoken Audio Readback"
             className="p-2 rounded-xl bg-black/25 hover:bg-black/40 text-emerald-100 border border-emerald-300/20 transition cursor-pointer"
           >
             {audioReadback ? <Volume2 className="w-4 h-4 text-emerald-300" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
           </button>
 
-          {/* Lock Vault Button */}
+          {/* Lock Vault */}
           <button
             type="button"
             onClick={handleLockCounter}
@@ -638,18 +926,17 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Split Counter Workspace: Left Customer Book + Right Ledger Stream */}
+      {/* Main Split Counter Workspace */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Left Sidebar: Customer Kadam Directory */}
+        {/* Left Sidebar: Customer Directory */}
         <aside
           className={`${
             selectedCustomerId ? 'hidden md:flex' : 'flex'
           } w-full md:w-80 lg:w-96 flex-col bg-wa-darkCard border-r border-slate-800 shrink-0`}
         >
-          {/* Total Receivable Banner */}
           <div className="p-3.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
             <div>
-              <div className="text-[11px] text-slate-400">Total Neighborhood Kadam</div>
+              <div className="text-[11px] text-slate-400">Total Neighborhood Book</div>
               <div className="text-lg font-bold text-emerald-400 font-mono">
                 {formatINR(totalBookReceivable, isMasked)}
               </div>
@@ -674,7 +961,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Search Bar */}
           <div className="p-2.5 border-b border-slate-800/80">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -688,7 +974,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* All Counter Live Feed Selector */}
           <button
             type="button"
             onClick={() => setSelectedCustomerId(null)}
@@ -705,19 +990,17 @@ export default function App() {
               <div>
                 <div className="text-xs font-semibold text-white">All Counter Kanakku Feed</div>
                 <div className="text-[11px] text-slate-400">
-                  Chronological multi-customer voice ledger ({entries.length})
+                  Chronological voice ledger ({entries.length})
                 </div>
               </div>
             </div>
           </button>
 
-          {/* Customer List */}
           <div className="flex-1 overflow-y-auto divide-y divide-slate-800/60">
             {filteredCustomers.length === 0 ? (
               <div className="p-6 text-center space-y-3">
                 <p className="text-xs text-slate-400">
-                  No customers yet. Just speak a sentence like{' '}
-                  <span className="text-emerald-300 font-mono">“Rameshinu 250 kadam”</span> to auto-create, or load the demo store!
+                  No customers yet. Speak a sentence or load the demo Kerala shop!
                 </p>
                 {customers.length === 0 && (
                   <button
@@ -753,10 +1036,7 @@ export default function App() {
                           {cust.name}
                         </span>
                         {isLastContext && (
-                          <span
-                            title="Active pronoun target (avan / aval / pulli / chechi)"
-                            className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                          >
+                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                             Pronoun Ref
                           </span>
                         )}
@@ -778,12 +1058,12 @@ export default function App() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSlipCustomer(cust);
+                          setSlipModalContext({ customer: cust, singleEntry: null });
                         }}
                         className="text-[10px] text-emerald-400 hover:underline inline-flex items-center gap-0.5 mt-0.5 cursor-pointer"
                       >
                         <MessageSquare className="w-2.5 h-2.5" />
-                        <span>WA Slip</span>
+                        <span>Estimate Slip</span>
                       </button>
                     </div>
                   </div>
@@ -793,9 +1073,8 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Right Pane: WhatsApp-Style Chronological Ledger Thread + Bottom Wispr Voice Bar */}
+        {/* Right Pane: Ledger Stream + Post-Recording Confirmation Card + Voice Bar */}
         <main className="flex-1 flex flex-col min-w-0 kanakku-chat-bg">
-          {/* Active Thread Subheader */}
           <div className="px-4 py-2.5 bg-wa-darkHeader/95 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               {selectedCustomerId && (
@@ -827,31 +1106,33 @@ export default function App() {
             {activeCustomer && (
               <div className="flex items-center gap-2 shrink-0">
                 <div className="text-right hidden sm:block">
-                  <div className="text-[10px] text-slate-400">Net Kadam Due</div>
+                  <div className="text-[10px] text-slate-400">Account Balance</div>
                   <div className="text-sm font-bold font-mono text-amber-300">
                     {formatINR(activeCustomer.balance, isMasked)}
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSlipCustomer(activeCustomer)}
+                  onClick={() =>
+                    setSlipModalContext({ customer: activeCustomer, singleEntry: null })
+                  }
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
-                  <span>WhatsApp Slip</span>
+                  <span>Estimate Slip</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Unresolved Stock / Quiet Queue Pill Banner */}
+          {/* Pending Queue / Stock Banner */}
           {(quietReviewQueue.length > 0 || stockAlerts.some((s) => !s.resolved)) && (
             <div className="px-4 py-2 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-3">
                 {quietReviewQueue.length > 0 && (
                   <span className="inline-flex items-center gap-1.5 text-amber-300">
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    <span>{quietReviewQueue.length} rush-hour item(s) waiting in Quiet-Hour Queue</span>
+                    <span>{quietReviewQueue.length} item(s) waiting in Quiet-Hour Review</span>
                   </span>
                 )}
                 {stockAlerts.filter((s) => !s.resolved).length > 0 && (
@@ -877,15 +1158,15 @@ export default function App() {
             </div>
           )}
 
-          {/* Scrollable Kadam Voucher Bubbles */}
+          {/* Scrollable Voucher Bubbles */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {visibleEntries.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-2">
                 <p className="text-sm font-semibold text-slate-300">
-                  Ready for Malayalam, Manglish, or English Voice Dictation
+                  Ready for Three-Tier Voice Pricing &amp; Wispr Flow Dictation
                 </p>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Place cursor in the bottom bar and hold your <strong className="text-emerald-300">Wispr Flow</strong> hotkey, tap the mic, or click any sample voice chip below.
+                  Speak a rate override (<span className="text-emerald-300 font-mono">“2 kilo ari 56 vecham”</span>), let saved rates auto-calculate, or speak a new item to log with <code className="text-amber-300">ratePending: true</code>.
                 </p>
               </div>
             ) : (
@@ -893,6 +1174,11 @@ export default function App() {
                 const isCreditIn = entry.intent === 'payment_received';
                 const isSplit = entry.intent === 'split_payment';
                 const taxInfo = calculateEntryTax(entry, shopProfile.taxMode);
+                const entryCustomer =
+                  customers.find((c) => c.id === entry.customerId) || {
+                    id: entry.customerId,
+                    name: entry.customerName
+                  };
 
                 return (
                   <div
@@ -906,7 +1192,6 @@ export default function App() {
                           : 'bg-wa-darkBubbleOut/90 border-emerald-400/25 rounded-tr-none'
                       }`}
                     >
-                      {/* Top Row: Customer + Intent + Amount */}
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -919,13 +1204,22 @@ export default function App() {
                             </button>
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-black/30 text-emerald-200 uppercase font-semibold">
                               {entry.intent === 'kadam_given'
-                                ? 'Kadam Given'
+                                ? 'Sale / Kadam'
                                 : entry.intent === 'payment_received'
                                 ? `Paid (${entry.paymentChannel})`
                                 : entry.intent === 'split_payment'
                                 ? `Split (${entry.paymentChannel} + Kadam)`
                                 : 'Change Returned'}
                             </span>
+                            {entry.ratePending && (
+                              <button
+                                type="button"
+                                onClick={() => setShowQuietQueue(true)}
+                                className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-bold cursor-pointer"
+                              >
+                                Rate Pending → Set in Review
+                              </button>
+                            )}
                             {entry.selfCorrectionApplied && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200">
                                 Self-Corrected
@@ -940,16 +1234,21 @@ export default function App() {
                         <div className="text-right shrink-0">
                           <div
                             className={`text-base font-bold font-mono ${
-                              isCreditIn ? 'text-emerald-400' : 'text-amber-200'
+                              entry.ratePending
+                                ? 'text-amber-300'
+                                : isCreditIn
+                                ? 'text-emerald-400'
+                                : 'text-amber-200'
                             }`}
                           >
-                            {isCreditIn ? '-' : '+'}
-                            {formatINR(
-                              isSplit && entry.splitDetails
-                                ? entry.splitDetails.kadamAmount
-                                : entry.amount,
-                              isMasked
-                            )}
+                            {entry.ratePending
+                              ? 'Rate Pending'
+                              : `${isCreditIn ? '-' : '+'}${formatINR(
+                                  isSplit && entry.splitDetails
+                                    ? entry.splitDetails.kadamAmount
+                                    : entry.amount,
+                                  isMasked
+                                )}`}
                           </div>
                           {isSplit && entry.splitDetails && (
                             <div className="text-[10px] text-emerald-200 font-mono">
@@ -961,7 +1260,7 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Itemized Kirana Lines */}
+                      {/* Itemized Lines */}
                       {entry.items && entry.items.length > 0 && (
                         <div className="mt-2.5 pt-2 border-t border-white/10 space-y-1">
                           {entry.items.map((it, idx) => (
@@ -970,34 +1269,66 @@ export default function App() {
                               className="flex items-center justify-between text-xs text-emerald-50/90"
                             >
                               <span>
-                                {it.nameEn} <span className="opacity-70">({it.nameMl})</span> ×{' '}
-                                {it.qty} {it.unit}
+                                {it.name || it.nameEn} × {it.qty} {it.unit}{' '}
+                                {!it.ratePending && (
+                                  <span className="opacity-75">@ ₹{it.unitRate}/{it.unit}</span>
+                                )}
                               </span>
                               <span className="font-mono">
-                                {formatINR(it.lineTotal, isMasked)}
-                                {shopProfile.taxMode === 'regular_gst' && (
-                                  <span className="text-[10px] opacity-75 ml-1">
-                                    [{it.gstSlab}% · HSN {it.hsn}]
-                                  </span>
-                                )}
+                                {it.ratePending
+                                  ? 'ratePending'
+                                  : formatINR(it.lineTotal, isMasked)}
                               </span>
                             </div>
                           ))}
                         </div>
                       )}
 
-                      {/* Footer: Timestamp + Mode-Specific Tax Tag */}
+                      {/* Priority 1 Non-Blocking One-Tap Pill: "Save ₹56/kg as new default?" */}
+                      {entry.rateChangeSuggestions && entry.rateChangeSuggestions.length > 0 && (
+                        <div className="mt-2.5 pt-2 border-t border-white/10 flex flex-wrap gap-1.5">
+                          {entry.rateChangeSuggestions.map((sug) => (
+                            <button
+                              key={sug.itemId}
+                              type="button"
+                              onClick={() => handleSaveEntryRatePill(entry.id, sug)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/80 hover:bg-emerald-500 hover:text-slate-950 text-emerald-200 border border-emerald-400/40 text-[11px] font-medium transition cursor-pointer"
+                            >
+                              <BookmarkPlus className="w-3 h-3" />
+                              <span>
+                                Save ₹{sug.suggestedUnitRate}/{sug.unit} as new default?
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Footer */}
                       <div className="mt-2 pt-1.5 flex items-center justify-between text-[10px] text-emerald-100/70">
-                        <span>
-                          {shopProfile.taxMode === 'regular_gst' && taxInfo.totalGst > 0
-                            ? `CGST ${formatINR(taxInfo.cgstTotal, isMasked)} + SGST ${formatINR(
-                                taxInfo.sgstTotal,
-                                isMasked
-                              )}`
-                            : shopProfile.taxMode === 'composition' && taxInfo.compositionLiability > 0
-                            ? `Sec 10 Comp (1%): ${formatINR(taxInfo.compositionLiability, isMasked)}`
-                            : 'Zero Customer Tax Line'}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span>
+                            {shopProfile.taxMode === 'regular_gst' && taxInfo.totalGst > 0
+                              ? `CGST ${formatINR(taxInfo.cgstTotal, isMasked)} + SGST ${formatINR(
+                                  taxInfo.sgstTotal,
+                                  isMasked
+                                )}`
+                              : 'Recorded'}
+                          </span>
+                          {(entry.intent === 'kadam_given' || entry.intent === 'split_payment') && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSlipModalContext({
+                                  customer: entryCustomer,
+                                  singleEntry: entry
+                                })
+                              }
+                              className="underline text-emerald-200 hover:text-white cursor-pointer"
+                            >
+                              Estimate Slip
+                            </button>
+                          )}
+                        </div>
                         <span>
                           {new Date(entry.timestamp).toLocaleTimeString('en-IN', {
                             hour: '2-digit',
@@ -1012,9 +1343,22 @@ export default function App() {
             )}
           </div>
 
+          {/* Step 4: Compact Post-Recording Confirmation Card (bypassed when Rush-Hour Mode is ON) */}
+          {pendingConfirmationDraft && (
+            <EntryConfirmationCard
+              draft={pendingConfirmationDraft}
+              customers={customers}
+              itemPrices={itemPrices}
+              isMasked={isMasked}
+              onConfirm={commitFinalizedEntry}
+              onCancel={() => setPendingConfirmationDraft(null)}
+            />
+          )}
+
           {/* Bottom Wispr Flow + Web Speech Dictation Bar */}
           <VoiceDictationBar
             customers={customers}
+            itemPrices={itemPrices}
             itemRateMemory={itemRateMemory}
             activeCustomer={activeCustomer}
             lastActiveCustomer={lastActiveCustomer}
@@ -1083,28 +1427,43 @@ export default function App() {
         </div>
       )}
 
-      {/* Legal WhatsApp Slip Generator Modal */}
-      {slipCustomer && (
+      {/* Simplified WhatsApp Estimate Slip Modal */}
+      {slipModalContext && (
         <WhatsAppSlipModal
-          customer={slipCustomer}
+          customer={slipModalContext.customer}
           shopProfile={shopProfile}
           entries={entries}
-          onClose={() => setSlipCustomer(null)}
+          singleEntry={slipModalContext.singleEntry}
+          onClose={() => setSlipModalContext(null)}
         />
       )}
 
-      {/* Quiet-Hour Disambiguation & Shelf Rate Memory Drawer */}
+      {/* Quiet-Hour Review Queue Drawer */}
       {showQuietQueue && (
         <QuietReviewPanel
           quietReviewQueue={quietReviewQueue}
           stockAlerts={stockAlerts}
-          itemRateMemory={itemRateMemory}
           isMasked={isMasked}
           onResolveDuplicateCustomer={handleResolveDuplicateCustomer}
+          onResolveRatePendingItem={handleResolveRatePendingItem}
+          onApproveRushHourEntry={handleApproveRushHourEntry}
           onConfirmRateUpdate={handleConfirmRateUpdate}
           onDismissReviewItem={handleDismissReviewItem}
           onResolveStockAlert={handleResolveStockAlert}
           onClose={() => setShowQuietQueue(false)}
+        />
+      )}
+
+      {/* Settings & Weekly Item Price List Modal */}
+      {showSettings && (
+        <SettingsModal
+          itemPrices={itemPrices}
+          shopProfile={shopProfile}
+          rushHourMode={rushHourMode}
+          onToggleRushHourMode={() => setRushHourMode((r) => !r)}
+          onSaveItemPrices={handleSaveItemPricesFromSettings}
+          onSaveShopProfile={handleSaveShopProfileFromSettings}
+          onClose={() => setShowSettings(false)}
         />
       )}
 
