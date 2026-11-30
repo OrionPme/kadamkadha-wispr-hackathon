@@ -2,6 +2,9 @@
 
 **Built for the Wispr Flow Hackathon** · Zero-Cloud Privacy · Deterministic Malayalam/Manglish NLP · 2026 Indian GST Compliance
 
+🌐 **Live PWA Demo:** **https://kadamkadha.vercel.app** *(click **"Instant Demo Shop (PIN 1234)"** to test immediately)*  
+🔄 **GitHub Pages Mirror (Auto-Deployed on `main`):** https://orionpme.github.io/kadamkadha-wispr-hackathon/
+
 Kadamkadha (**കടംകഥ**, meaning *"The Story of Credit / Kadam"*) transforms noisy rush-hour Kerala neighborhood kirana counters (*pattupusthakam* / *kanakku*) into an instant, hands-free, encrypted digital ledger. Shopkeepers simply hold their **Wispr Flow** dictation shortcut (or tap the counter mic) and speak naturally in **Manglish, Malayalam script, or Indian English** — with **zero LLM math hallucinations**, **100% offline PWA resilience**, and **PBKDF2 + 256-bit AES-GCM client-side encryption**.
 
 ---

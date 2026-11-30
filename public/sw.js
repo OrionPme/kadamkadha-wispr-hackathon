@@ -1,9 +1,9 @@
-const CACHE_NAME = 'kadamkadha-pwa-v1';
+const CACHE_NAME = 'kadamkadha-pwa-v2';
 const APP_SHELL = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/icon.svg'
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icon.svg'
 ];
 
 self.addEventListener('install', (event) => {
